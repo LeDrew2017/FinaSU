@@ -10,6 +10,7 @@
 #include "selinux/selinux.h"
 #include "feature/avc_spoof.h"
 
+#ifdef CONFIG_KPROBES
 static bool avc_spoof_enabled;
 static bool avc_spoof_registered;
 static atomic64_t avc_sid_pair = ATOMIC64_INIT(0);
@@ -111,3 +112,17 @@ void __exit ksu_avc_spoof_exit(void)
     WRITE_ONCE(avc_spoof_enabled, false);
     unregister_kprobe(&avc_spoof_probe);
 }
+
+#else /* !CONFIG_KPROBES */
+
+/* The AVC spoofing feature hooks slow_avc_audit() with a kprobe. */
+void __init ksu_avc_spoof_init(void)
+{
+    pr_info("avc_spoof: needs kprobes, feature unavailable\n");
+}
+
+void __exit ksu_avc_spoof_exit(void)
+{
+}
+
+#endif /* CONFIG_KPROBES */

@@ -2,11 +2,13 @@ menu "KernelSU"
 
 config KSU
 	bool "KernelSU function support"
-	depends on KPROBES && EXT4_FS
+	depends on EXT4_FS
 	default y
 	help
 	  Enable kernel-level root privileges on Android System.
-	  Requires CONFIG_KPROBES for kernel hooking support.
+	  Hooks are the built-in SUSFS hook sites of the kernel source, so
+	  CONFIG_KPROBES is not needed. Only the optional AVC spoofing feature
+	  uses a kprobe, and it is left out of kernels without them.
 	  Requires CONFIG_EXT4_FS for `ext4_unregister_sysfs`.
 
 config KSU_HOOK_SUSFS_INLINE
