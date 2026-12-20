@@ -33,7 +33,8 @@
 #include "ksu.h"
 #include "infra/file_wrapper.h"
 #include "selinux/selinux.h"
-#ifdef __aarch64__
+#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
+#include "hook/syscall_hook.h"
 #endif
 #include "feature/adb_root.h"
 #include "feature/avc_spoof.h"
