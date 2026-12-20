@@ -13,6 +13,24 @@ ifeq ($(shell grep -q "cpus_ptr;" $(srctree)/include/linux/sched.h; echo $$?),0)
 ccflags-y += -DKSU_COMPAT_HAS_BACKPORTED_CPUS_PTR
 endif
 
+# Backport probes for pre-5.9 trees, mirroring KernelSU-Next's legacy branch. A tree that already carries
+# one of these keeps its own copy; otherwise infra/legacy_compat.c provides it.
+ifeq ($(shell grep -q "strncpy_from_user_nofault" $(srctree)/include/linux/uaccess.h; echo $$?),0)
+ccflags-y += -DKSU_HAS_STRNCPY_FROM_USER_NOFAULT
+endif
+ifeq ($(shell grep -q "copy_from_user_nofault" $(srctree)/include/linux/uaccess.h; echo $$?),0)
+ccflags-y += -DKSU_HAS_COPY_FROM_USER_NOFAULT
+endif
+ifeq ($(shell grep -q "copy_to_user_nofault" $(srctree)/include/linux/uaccess.h; echo $$?),0)
+ccflags-y += -DKSU_HAS_COPY_TO_USER_NOFAULT
+endif
+ifeq ($(shell grep -q "^int[[:space:]]\+path_umount" $(srctree)/fs/namespace.c; echo $$?),0)
+ccflags-y += -DKSU_HAS_PATH_UMOUNT
+endif
+ifeq ($(shell grep -q "kvcalloc" $(srctree)/include/linux/mm.h; echo $$?),0)
+ccflags-y += -DKSU_HAS_KVCALLOC
+endif
+
 ifeq ($(CONFIG_KSU),y)
 ifneq ($(CONFIG_KALLSYMS_ALL),y)
 $(error Built-in KernelSU requires CONFIG_KALLSYMS_ALL=y for runtime data symbols such as sys_call_table)

@@ -18,6 +18,7 @@
 #include <linux/workqueue.h>
 #include <linux/uio.h>
 #include <linux/stat.h>
+#include "legacy_compat.h"
 #ifdef CONFIG_KSU_SUSFS
 #include <linux/jump_label.h>
 #endif

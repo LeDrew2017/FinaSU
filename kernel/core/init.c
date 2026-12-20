@@ -7,6 +7,7 @@
 #include <linux/workqueue.h>
 #include <linux/moduleparam.h>
 
+#include "legacy_compat.h"
 #ifdef CONFIG_KSU_SUSFS
 #include <linux/susfs.h>
 #endif

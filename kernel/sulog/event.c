@@ -10,6 +10,7 @@
 #include <linux/uaccess.h>
 
 #include <linux/version.h>
+#include "legacy_compat.h"
 #if defined(__x86_64__) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 2, 0)
 #include <linux/mm.h>
 #endif

@@ -10,6 +10,7 @@
 #include <linux/thread_info.h>
 #include <linux/sched/signal.h>
 #include <linux/pid.h>
+#include "legacy_compat.h"
 #ifdef CONFIG_KSU_SUSFS
 #include <linux/susfs.h>
 #endif
