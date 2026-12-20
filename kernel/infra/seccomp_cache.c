@@ -66,13 +66,33 @@ void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr)
 }
 
 #else
+#include <linux/sched.h>
+#include <linux/seccomp.h>
 #include "infra/seccomp_cache.h"
 
 void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr)
 {
 }
 
+/*
+ * Kernels before 5.10 have no seccomp action cache to mark a single syscall,
+ * and the app seccomp policy kills the reboot syscall that carries the manager
+ * transport. Drop the filters of the task instead, the way disable_seccomp()
+ * does there.
+ *
+ * Every caller passes current->seccomp.filter with current->sighand->siglock
+ * held, as seccomp_set_mode_strict() requires.
+ */
 void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr)
 {
+#ifdef CONFIG_SECCOMP_FILTER
+    if (!filter || filter != current->seccomp.filter)
+        return;
+
+    clear_thread_flag(TIF_SECCOMP);
+    put_seccomp_filter(current);
+    current->seccomp.mode = SECCOMP_MODE_DISABLED;
+    current->seccomp.filter = NULL;
+#endif
 }
 #endif
