@@ -1,5 +1,10 @@
+# The Exynos 4.14 kernel carries the SUSFS hook sites in its own tree, so a
+# built-in build can only use that backend. Loadable builds (CONFIG_KSU=m, the
+# GKI LKM matrix in CI) use the tracepoint backend and must not hit this guard.
+ifeq ($(CONFIG_KSU),y)
 ifneq ($(CONFIG_KSU_HOOK_SUSFS_INLINE),y)
 $(error Exynos 4.14 FinaSU requires the built-in SUSFS hook backend)
+endif
 endif
 
 kernelsu-objs := core/init.o
