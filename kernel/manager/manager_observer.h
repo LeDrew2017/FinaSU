@@ -10,9 +10,14 @@ static inline int ksu_observer_init(void)
 static inline void ksu_observer_exit(void)
 {
 }
+
+static inline void ksu_observer_rescan(void)
+{
+}
 #else
 int ksu_observer_init(void);
 void ksu_observer_exit(void);
+void ksu_observer_rescan(void);
 #endif
 
 #endif // __KSU_H_MANAGER_OBSERVER

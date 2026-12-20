@@ -8,6 +8,7 @@
 #include <linux/slab.h>
 #include <linux/rculist.h>
 #include <linux/task_work.h>
+#include <linux/workqueue.h>
 #include <linux/version.h>
 #ifdef CONFIG_KSU_SUSFS
 #include <linux/susfs.h>
@@ -120,6 +121,7 @@ static int watch_one_dir(struct watch_dir *wd)
     if (ret) {
         pr_err("Add mark failed for %s (%d)\n", wd->path, ret);
         path_put(&wd->kpath);
+        memset(&wd->kpath, 0, sizeof(wd->kpath));
         iput(wd->inode);
         wd->inode = NULL;
         return ret;
@@ -147,25 +149,74 @@ static void unwatch_one_dir(struct watch_dir *wd)
 
 static struct watch_dir g_watch = { .path = "/data/system", .mask = MASK_SYSTEM };
 
+/*
+ * /data/system may not be resolvable yet when ksud reports post-fs-data. If the
+ * watch is never attached, no packages.list event can crown the manager and the
+ * app only ever sees "Unsupported" while root keeps working. Retry for a while
+ * instead of giving up silently.
+ */
+#define KSU_OBSERVER_RETRY_MS 500
+#define KSU_OBSERVER_MAX_RETRIES 240 /* ~2 minutes */
+
+static unsigned int g_watch_retries;
+
+static void ksu_observer_work_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(g_observer_work, ksu_observer_work_fn);
+
+static void ksu_observer_work_fn(struct work_struct *work)
+{
+    if (!g) {
+        return;
+    }
+
+    if (!g_watch.mark) {
+        if (watch_one_dir(&g_watch)) {
+            if (++g_watch_retries < KSU_OBSERVER_MAX_RETRIES) {
+                schedule_delayed_work(&g_observer_work, msecs_to_jiffies(KSU_OBSERVER_RETRY_MS));
+            } else {
+                pr_err("observer: giving up on %s after %u tries\n", g_watch.path, g_watch_retries);
+            }
+            return;
+        }
+        pr_info("observer: attached to %s after %u retries\n", g_watch.path, g_watch_retries);
+    }
+
+    // Crown the manager from the packages.list that already exists. A boot that
+    // does not rewrite it produces no fsnotify event, so nothing else would.
+    track_throne(false);
+}
+
+void ksu_observer_rescan(void)
+{
+    if (g)
+        schedule_delayed_work(&g_observer_work, 0);
+}
+
 int ksu_observer_init(void)
 {
-    int ret = 0;
-
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
     g = fsnotify_alloc_group(&ksu_ops, 0);
 #else
     g = fsnotify_alloc_group(&ksu_ops);
 #endif
-    if (IS_ERR(g))
-        return PTR_ERR(g);
+    if (IS_ERR(g)) {
+        int err = PTR_ERR(g);
 
-    ret = watch_one_dir(&g_watch);
+        g = NULL;
+        return err;
+    }
+
+    g_watch_retries = 0;
+    // Attach and scan from a worker: the first attempt and every retry share
+    // one path, and the caller may be inside an exec hook.
+    schedule_delayed_work(&g_observer_work, 0);
     pr_info("observer init done\n");
     return 0;
 }
 
 void __exit ksu_observer_exit(void)
 {
+    cancel_delayed_work_sync(&g_observer_work);
     unwatch_one_dir(&g_watch);
     // Wait for mark callbacks before module code is freed.
     fsnotify_destroy_group(g);

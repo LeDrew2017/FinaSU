@@ -71,4 +71,6 @@ void on_boot_completed(void)
     ksu_boot_completed = true;
     pr_info("on_boot_completed!\n");
     track_throne(true);
+    // Retry crowning now that the package database is complete.
+    ksu_observer_rescan();
 }
