@@ -35,6 +35,11 @@ endif
 kernelsu-objs += infra/file_wrapper.o
 kernelsu-objs += infra/event_queue.o
 kernelsu-objs += infra/seccomp_cache.o
+# infra/seccomp_cache.c mirrors struct seccomp_filter. Android kernels may add
+# restart_before_recv to it; keep both layouts, and the BTF built from them, equal.
+ifeq ($(shell grep -qs 'restart_before_recv;' $(srctree)/kernel/seccomp.c && echo y),y)
+ccflags-y += -DKSU_SECCOMP_RESTART_BEFORE_RECV=1
+endif
 kernelsu-objs += infra/su_mount_ns.o
 kernelsu-objs += infra/symbol_resolver.o
 
