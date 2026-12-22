@@ -5,6 +5,9 @@
 #include <linux/hashtable.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
+#if __has_include(<linux/hex.h>)
+#include <linux/hex.h>
+#endif
 #include <linux/mutex.h>
 #include <linux/pid.h>
 #include <linux/rcupdate.h>
