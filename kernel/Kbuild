@@ -115,7 +115,9 @@ ccflags-y += -I$(KSU_KERNEL_DIR) -I$(KSU_KERNEL_DIR)/include
 ifeq ($(CONFIG_KSU_SUSFS),y)
 # SUSFS v2.4.0 makes the driver register the types and allow rules it injects.
 # Earlier patch sets have no such entry points, so the call sites are compiled out.
-SUSFS_REGISTRATION_PROBE := $(shell grep -q 'susfs_add_sus_type' $(srctree)/fs/susfs.c 2>/dev/null; echo $$?)
+# Both are needed: a port may carry the type table without the access vector one.
+SUSFS_REGISTRATION_PROBE := $(shell grep -qw 'susfs_add_sus_type' $(srctree)/fs/susfs.c 2>/dev/null && \
+	grep -qw 'susfs_add_sus_avd_allowed_by_type' $(srctree)/fs/susfs.c 2>/dev/null; echo $$?)
 ifeq ($(SUSFS_REGISTRATION_PROBE),0)
 ccflags-y += -DKSU_SUSFS_HAS_TYPE_REGISTRATION=1
 endif
