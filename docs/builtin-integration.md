@@ -16,7 +16,7 @@ SUSFS Inline backend. The backend is selected at compile time, not at runtime.
 | `CONFIG_KPROBES=y` | `Kconfig` depends on it; the hook manager needs it |
 | `CONFIG_KALLSYMS_ALL=y` | Required for runtime lookup of data symbols such as `sys_call_table` |
 | `CONFIG_EXT4_FS=y` | `Kconfig` depends on it |
-| `CONFIG_HEADERS_INSTALL=y` | Required to compile the preinit runner; without it preinit is disabled |
+| `CONFIG_HEADERS_INSTALL=y` | Required to compile the preinit runner; selected by `CONFIG_KSU=y` |
 | `CONFIG_THREAD_INFO_IN_TASK=y` | Only for `CONFIG_KSU_SUSFS` |
 
 Pass `KSU_REQUIRE_PREINIT=1` on the make command line. Without it a missing
@@ -155,6 +155,10 @@ SUSFS support in the kernel requires `CONFIG_KSU_SUSFS`, which this tree exposes
 Tracepoint, the existing dispatcher and kprobe paths remain active. With SUSFS Inline,
 the matching kernel patch must call FinaSU at the sites that would otherwise be
 intercepted by kprobes or syscall replacement.
+
+A kernel with its own SUSFS integration rather than the upstream patch set is detected at
+build time and uses the Tracepoint backend; see "Native ports" in
+`susfs-kernel-contract.md`.
 
 What is **not** in this repository is the SUSFS kernel implementation itself
 (`fs/susfs.c`, `include/linux/susfs.h`, the per-KMI `fs/*` hooks). Apply it from the

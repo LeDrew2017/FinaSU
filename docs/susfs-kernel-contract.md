@@ -112,6 +112,27 @@ from the retargeted inode. On the audited LKM ABI, the ordinary update selects
 normal mode regardless of payload flags; full clone requires the writable
 `susfs_kstat` proc control and its dedicated update command.
 
+## Native ports
+
+A native port carries its own SUSFS integration instead of the upstream patch set.
+`kernel/Kbuild` recognizes one by a `susfs_handle_sys_reboot()` definition in
+`$(srctree)/fs/susfs.c` and defines `KSU_SUSFS_NATIVE`. The reference is the custom
+2.5.0 port in the Exynos 9820 kernel. It differs from the upstream contract as follows:
+
+| Area | Behavior with `KSU_SUSFS_NATIVE` |
+| --- | --- |
+| Hook backend | Tracepoint and kprobes; the kernel has no `ksu_handle_*` call sites |
+| `setresuid` | Registered with the syscall dispatcher, which also sets the SUSFS task marks |
+| Reboot commands | Dispatched by the port; `kernel/extension/susfs.c` is not built |
+| Initialization | The port runs `susfs_init()` from its own initcall |
+| SELinux hide | FinaSU's runtime hooks answer from the backup policy |
+| After post-fs-data | `susfs_start_sdcard_monitor_fn()` is called |
+| Package changes | `susfs_parse_sus_path_app_strings()` refreshes the sus path UID filter |
+
+The port has the sus type table but no access vector table, so its own SELinux handlers
+cannot hide injected allow rules. The registration call sites are therefore compiled
+out, and the runtime hooks replace the port's `handle_selinux_*` LSM wrappers.
+
 ## Checking a new patch set
 
 1. Diff `kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch` against the pinned
@@ -134,9 +155,9 @@ normal mode regardless of payload flags; full clone requires the writable
   later policy reload can reuse type values recorded by an earlier policy.
 
 The 2.4.0 call sites are selected at build time. `kernel/Kbuild` probes
-`$(srctree)/fs/susfs.c` for `susfs_add_sus_type` and defines
-`KSU_SUSFS_HAS_TYPE_REGISTRATION` when the patch set provides the registration entry
-points. Patch sets without them compile the previous policy generation and cache reset
+`$(srctree)/fs/susfs.c` for both registration entry points and defines
+`KSU_SUSFS_HAS_TYPE_REGISTRATION` when the patch set provides them.
+Patch sets without them compile the previous policy generation and cache reset
 behavior instead. Nothing is referenced at run time, so no weak symbols are involved.
 
 Verified on a built-in ARM64 6.6.127 kernel at both ends:

@@ -73,7 +73,17 @@ kernelsu-objs += feature/shell_su_adb_only.o
 kernelsu-objs += feature/avc_spoof.o
 kernelsu-objs += feature/mount_view_filter.o
 
-kernelsu-$(CONFIG_KSU_SUSFS) += extension/susfs.o
+ifeq ($(CONFIG_KSU_SUSFS),y)
+# A native SUSFS port initializes itself and dispatches its own reboot commands.
+# It has no direct KSU call sites, so the tracepoint backend has to cover them.
+SUSFS_NATIVE := $(shell grep -qs -w '^int susfs_handle_sys_reboot' $(srctree)/fs/susfs.c && echo y)
+ifeq ($(SUSFS_NATIVE),y)
+$(info -- KernelSU: native SUSFS port detected)
+ccflags-y += -DKSU_SUSFS_NATIVE=1
+else
+kernelsu-objs += extension/susfs.o
+endif
+endif
 
 ifdef KBUILD_EXTMOD
 ifeq ($(CONFIG_KSU_DISABLE_MANAGER),y)
@@ -122,6 +132,11 @@ ifeq ($(SUSFS_REGISTRATION_PROBE),0)
 ccflags-y += -DKSU_SUSFS_HAS_TYPE_REGISTRATION=1
 endif
 
+ifeq ($(SUSFS_NATIVE),y)
+# The port's own SELinux handlers answer from the live policy, which contains the
+# injected rules. Replace them at runtime and answer from the backup policy.
+ccflags-y += -DKSU_SUSFS_HAS_NATIVE_SELINUX_HOOKS=1
+else
 # The SELinux call sites are independent of the syscall hook backend.
 SUSFS_SELINUXFS := $(srctree)/security/selinux/selinuxfs.c
 SUSFS_SELINUX_LSM := $(srctree)/security/selinux/hooks.c
@@ -142,6 +157,7 @@ SUSFS_SELINUX_NATIVE := $(shell \
 		$(SUSFS_SELINUXFS) $(SUSFS_SELINUX_LSM) && echo y)
 ifeq ($(SUSFS_SELINUX_NATIVE),y)
 ccflags-y += -DKSU_SUSFS_HAS_NATIVE_SELINUX_HOOKS=1
+endif
 endif
 endif
 endif

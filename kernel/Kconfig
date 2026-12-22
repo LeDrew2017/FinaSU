@@ -3,11 +3,13 @@ menu "KernelSU"
 config KSU
 	tristate "KernelSU function support"
 	depends on KPROBES && EXT4_FS
+	select HEADERS_INSTALL if KSU=y
 	default y
 	help
 	  Enable kernel-level root privileges on Android System.
 	  Requires CONFIG_KPROBES for kernel hooking support.
 	  Requires CONFIG_EXT4_FS for `ext4_unregister_sysfs`.
+	  Built-in builds select HEADERS_INSTALL for the preinit runner.
 	  To compile as a module, choose M here: the
 	  module will be called kernelsu.
 

@@ -35,6 +35,20 @@ static void ksu_susfs_queue_extra_work(void)
     schedule_work(&susfs_extra_works);
 }
 
+#ifdef KSU_SUSFS_NATIVE
+static void ksu_susfs_update_current_marks(uid_t new_uid)
+{
+    susfs_clear_current_proc_no_su();
+    susfs_clear_current_proc_umounted();
+    if (is_uid_manager(new_uid) || ksu_is_allow_uid_for_current(new_uid))
+        return;
+
+    susfs_set_current_proc_no_su();
+    if (new_uid >= 10000)
+        susfs_set_current_proc_umounted();
+}
+#else
+
 static void ksu_susfs_mark_umounted(bool zygote_next)
 {
     susfs_set_current_proc_no_su();
@@ -83,11 +97,12 @@ static void ksu_handle_susfs_setresuid(uid_t old_uid, uid_t new_uid, bool zygote
     susfs_set_current_proc_no_su();
 }
 #endif
+#endif
 
 int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid)
 {
     (void)suid;
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU_SUSFS) && !defined(KSU_SUSFS_NATIVE)
     uid_t old_uid = current_uid().val;
 
     if (susfs_is_current_zygote_domain())
@@ -102,6 +117,10 @@ int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid)
 #else
     uid_t old_uid = ruid;
     uid_t new_uid = euid;
+
+#ifdef KSU_SUSFS_NATIVE
+    ksu_susfs_update_current_marks(new_uid);
+#endif
 
     // we rely on the fact that zygote always call setresuid(3) with same uids
 
@@ -129,6 +148,11 @@ int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid)
 
     // Handle kernel umount
     ksu_handle_umount(old_uid, new_uid);
+
+#if defined(KSU_SUSFS_NATIVE) && defined(CONFIG_KSU_SUSFS_SUS_PATH)
+    if (new_uid >= 10000)
+        ksu_susfs_queue_extra_work();
+#endif
 
     ksu_uts_view_on_setresuid(old_uid, new_uid);
 

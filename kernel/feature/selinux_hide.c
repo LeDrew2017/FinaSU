@@ -43,6 +43,13 @@
 #include "hook/lsm_hook.h"
 #endif
 
+/* Native SUSFS ports register wrappers around the stock SELinux LSM handlers. */
+#ifdef KSU_SUSFS_NATIVE
+#define KSU_SELINUX_LSM_SYMBOL(name) "handle_selinux_" name
+#else
+#define KSU_SELINUX_LSM_SYMBOL(name) "selinux_" name
+#endif
+
 #define KSU_SELINUX_HIDE_AVAILABLE (IS_ENABLED(KSU_SELINUX_HIDE_RUNTIME) || IS_ENABLED(KSU_SUSFS_HAS_SELINUX_HOOKS))
 
 static DEFINE_MUTEX(selinux_hide_mutex);
@@ -228,7 +235,7 @@ out:
 KSU_SETPROCATTR_LINKAGE int __nocfi my_setprocattr(const char *name, void *value, size_t size);
 #ifdef KSU_SELINUX_HIDE_RUNTIME
 static struct ksu_lsm_hook selinux_setprocattr_hook =
-    KSU_LSM_HOOK_INIT(setprocattr, "selinux_setprocattr", my_setprocattr, 0);
+    KSU_LSM_HOOK_INIT(setprocattr, KSU_SELINUX_LSM_SYMBOL("setprocattr"), my_setprocattr, 0);
 typedef int (*setprocattr_fn)(const char *name, void *value, size_t size);
 #endif
 
@@ -423,7 +430,7 @@ call_orig:
 }
 
 static struct ksu_lsm_hook selinux_inode_setxattr_hook =
-    KSU_LSM_HOOK_INIT(inode_setxattr, "selinux_inode_setxattr", my_inode_setxattr, 0);
+    KSU_LSM_HOOK_INIT(inode_setxattr, KSU_SELINUX_LSM_SYMBOL("inode_setxattr"), my_inode_setxattr, 0);
 
 static int selinux_hide_init_setxattr()
 {
@@ -435,7 +442,8 @@ static int selinux_hide_init_setxattr()
 
     inode_doinit_with_dentry_fn = ksu_resolve_symbol_for_functable_hook("inode_doinit_with_dentry");
     // Set original before publishing callback to other CPUs
-    selinux_inode_setxattr_hook.original = ksu_resolve_symbol_for_functable_hook("selinux_inode_setxattr");
+    selinux_inode_setxattr_hook.original =
+        ksu_resolve_symbol_for_functable_hook(KSU_SELINUX_LSM_SYMBOL("inode_setxattr"));
     if (!inode_doinit_with_dentry_fn || !selinux_inode_setxattr_hook.original)
         return -ENOENT;
     return 0;
@@ -560,7 +568,8 @@ static int ksu_selinux_hide_enable()
             return -EBUSY;
     }
     if (!selinux_setprocattr_hook.original) {
-        selinux_setprocattr_hook.original = ksu_resolve_symbol_for_functable_hook("selinux_setprocattr");
+        selinux_setprocattr_hook.original =
+            ksu_resolve_symbol_for_functable_hook(KSU_SELINUX_LSM_SYMBOL("setprocattr"));
         if (!selinux_setprocattr_hook.original)
             return -ENOENT;
     }

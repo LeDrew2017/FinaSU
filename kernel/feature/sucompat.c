@@ -34,6 +34,14 @@
 #define SU_PATH "/system/bin/su"
 #define SH_PATH "/system/bin/sh"
 
+/*
+ * Native SUSFS ports set the no-su mark once, when zygote changes the uid. It goes
+ * stale when root is granted to a running app, so rely on the allowlist there.
+ */
+#if defined(CONFIG_KSU_SUSFS) && !defined(KSU_SUSFS_NATIVE)
+#define KSU_SUSFS_NO_SU_GATE 1
+#endif
+
 #ifdef CONFIG_KSU_SUSFS
 DEFINE_STATIC_KEY_TRUE(ksu_su_compat_enabled);
 #else
@@ -110,7 +118,7 @@ long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
     long ret;
     const struct cred *old_cred;
 
-#ifdef CONFIG_KSU_SUSFS
+#ifdef KSU_SUSFS_NO_SU_GATE
     if (unlikely(susfs_is_current_proc_no_su()))
         goto do_orig_facessat;
 #endif
@@ -150,7 +158,7 @@ long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
     long ret;
     const struct cred *old_cred;
 
-#ifdef CONFIG_KSU_SUSFS
+#ifdef KSU_SUSFS_NO_SU_GATE
     if (unlikely(susfs_is_current_proc_no_su()))
         goto do_orig_stat;
 #endif
@@ -204,7 +212,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
     if (unlikely(!filename_user))
         goto do_orig_execve;
 
-#ifdef CONFIG_KSU_SUSFS
+#ifdef KSU_SUSFS_NO_SU_GATE
     if (unlikely(susfs_is_current_proc_no_su()))
         goto do_orig_execve;
 #endif

@@ -267,7 +267,7 @@ int __init ksu_syscall_hook_manager_init(void)
     }
 
     // Register syscall hooks via dispatcher
-#ifndef CONFIG_KSU_SUSFS
+#if !defined(CONFIG_KSU_SUSFS) || defined(KSU_SUSFS_NATIVE)
     err = ksu_register_syscall_hook(__NR_setresuid, ksu_hook_setresuid);
     if (err)
         ret = err;
@@ -309,7 +309,7 @@ void __exit ksu_syscall_hook_manager_exit(void)
     }
 #endif
 
-#ifndef CONFIG_KSU_SUSFS
+#if !defined(CONFIG_KSU_SUSFS) || defined(KSU_SUSFS_NATIVE)
     ksu_unregister_syscall_hook(__NR_setresuid);
 #endif
     ksu_unregister_syscall_hook(__NR_execve);

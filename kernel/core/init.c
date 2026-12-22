@@ -161,7 +161,7 @@ int __init kernelsu_init(void)
         return ret;
     }
 
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU_SUSFS) && !defined(KSU_SUSFS_NATIVE)
     susfs_init();
 #endif
 
