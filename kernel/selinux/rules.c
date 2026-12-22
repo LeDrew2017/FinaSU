@@ -169,6 +169,8 @@ void apply_kernelsu_rules()
     // Allow system server kill su process
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "getpgid");
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "sigkill");
+    // OomAdjuster also sets the scheduling policy of app processes that gained root
+    ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "setsched");
 
 #ifdef CONFIG_KSU_SUSFS
     // Let zygote umount hidden mounts without installing zygisk
