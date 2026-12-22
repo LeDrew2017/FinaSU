@@ -237,6 +237,9 @@ static int ksu_mvf_show(struct seq_file *m, struct vfsmount *mnt, enum ksu_mvf_f
     size_t start = m->count;
     int ret = ksu_mvf_call_show(original, m, mnt);
 
+    // Files opened while the filter was on keep the filtered callback
+    if (!READ_ONCE(ksu_mvf_enabled))
+        return ret;
     if (ret || seq_has_overflowed(m))
         return ret;
     if (m->count >= start && ksu_mvf_record_hidden(m, start, format, mnt))
