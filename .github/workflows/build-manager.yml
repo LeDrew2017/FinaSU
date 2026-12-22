@@ -10,7 +10,9 @@ on:
       - '.github/workflows/ksud.yml'
       - '.github/workflows/ksud-extra.yml'
       - '.github/workflows/ksuinit.yml'
+      - '.github/workflows/sui.yml'
       - '.github/scripts/setup-rust-build.sh'
+      - '.github/scripts/gradle-retry.sh'
       - '.github/riscv64-cargo.toml'
       - 'repack_apk.py'
       - 'manager/**'
@@ -27,7 +29,9 @@ on:
       - '.github/workflows/ksud.yml'
       - '.github/workflows/ksud-extra.yml'
       - '.github/workflows/ksuinit.yml'
+      - '.github/workflows/sui.yml'
       - '.github/scripts/setup-rust-build.sh'
+      - '.github/scripts/gradle-retry.sh'
       - '.github/riscv64-cargo.toml'
       - 'repack_apk.py'
       - 'manager/**'
@@ -35,6 +39,7 @@ on:
       - 'userspace/**'
       - 'Cargo.lock'
       - 'Cargo.toml'
+  workflow_dispatch:
   workflow_call:
 
 jobs:
@@ -233,9 +238,9 @@ jobs:
       - name: Build with Gradle
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            ./gradlew clean testDebugUnitTest lintDebug assembleRelease -PIS_PR_BUILD=true
+            ../.github/scripts/gradle-retry.sh clean testDebugUnitTest lintDebug assembleRelease -PIS_PR_BUILD=true
           else
-            ./gradlew clean testDebugUnitTest lintDebug assembleRelease
+            ../.github/scripts/gradle-retry.sh clean testDebugUnitTest lintDebug assembleRelease
           fi
 
       - name: Upload Manager check reports

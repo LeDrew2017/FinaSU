@@ -41,7 +41,7 @@ jobs:
 
       - name: Build the payload
         working-directory: userspace/sui
-        run: ./gradlew zipRelease --console=plain
+        run: ../../.github/scripts/gradle-retry.sh zipRelease --console=plain
 
       - name: Upload the payload
         uses: actions/upload-artifact@v7
