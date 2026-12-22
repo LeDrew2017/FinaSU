@@ -75,9 +75,6 @@ jobs:
     - name: Setup rustup
       run: |
         rustup update stable
-        if [[ ${{ inputs.target }} == *"-apple-darwin" ]]; then
-          rustup target add ${{ inputs.target }}
-        fi
     - uses: Swatinem/rust-cache@v2
       with:
         workspaces: userspace/ksud
