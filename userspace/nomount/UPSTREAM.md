@@ -12,19 +12,22 @@ Rust, so no upstream shell scripts or WebUI are imported.
 ## Pinned sources
 
 - NoMount: https://github.com/maxsteeel/nomount
-  commit `950d2ca6193d26fcd460e39397c31758e04d06ae` (tag `v2.4.0`).
+  commit `cd1cc931bafe07aafa42a5836fcaef0175a9d05a` (`v2.4.0-5-gcd1cc93`).
   Imported from `kernel/src/` only:
+
+  The hashes are those of the upstream files.
 
   | upstream path | vendored path | sha256 |
   | --- | --- | --- |
-  | `kernel/src/nomount.c` | `kernel/src/nomount.c` | `b9082a3b8faadbaa0706e3f1958d7ff8d2b45b23af71aaa18abe5a8e7c975d43` |
-  | `kernel/src/nomount.h` | `kernel/src/nomount.h` | `38ea56b670e0467216530a568cd8c20013f6ecfe21748e2634e5452e5ba001fb` |
+  | `kernel/src/nomount.c` | `kernel/src/nomount.c` | `b2e8daa3bea443f65e241c2b6babf553effae49d2bc7ff503e1059941ada316c` |
+  | `kernel/src/nomount.h` | `kernel/src/nomount.h` | `7b2c8029ead3af107e3ff48bb5fb046f38b78df4dbe8c8c977222c7888ebb41a` |
   | `kernel/src/Kconfig` | `kernel/src/Kconfig` | `68e1d5a393eed6026b071149d0998d1652a598dfbcd4e4cd98f23e178337dbca` |
-  | `kernel/src/Makefile` | `kernel/src/Makefile` | `3a03d919526fd06b61fddb1e2ae60b427632e852c913eb192257ea3392dbd278` |
+  | `kernel/src/Makefile` | `kernel/src/Makefile` | `4789fa305c754e4c785d13c895ca08f6d73092b4516cfe1604ec98cf41286232` |
   | `kernel/LICENSE` | `kernel/LICENSE` | `8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643` |
   | `LICENSE` | `LICENSE` | `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986` |
 
-All imported files are byte-identical to upstream. No copyright notice has been
+All imported files are byte-identical to upstream, except for the changes listed
+under "FinaSU modifications". No copyright notice has been
 replaced or added inside them; FinaSU attribution is not applied to upstream
 files.
 
@@ -100,9 +103,14 @@ tarball (`.github/workflows/ksud.yml` runs `git archive HEAD`, attached by
 
 ## FinaSU modifications
 
-None applied to the imported files as of the pinned revision. Any local change
-must be recorded here with its rationale and kept minimal, so that re-syncing
-from upstream stays a mechanical diff.
+Any local change must be recorded here with its rationale and kept minimal, so
+that re-syncing from upstream stays a mechanical diff.
+
+- `kernel/src/Makefile`, `kernel/src/nomount.h`: detect kernels whose LSM hooks
+  take a `const struct mnt_idmap *` from the target headers and define
+  `NM_CONST_IDMAP`, so `IDMAP_ARG` matches the hook prototypes. Upstream only has
+  the non-const form. The result is identical to the driver built into the
+  Exynos 9820 kernel (`fs/nomount`).
 
 ## Build contract
 
