@@ -384,6 +384,7 @@
     <string name="settings_folk_mount_nomount_ui_fallback">El arranque anterior no confirmó que la interfaz de NoMount estuviera lista; este arranque usa el motor Built-in. Esto no demuestra que NoMount tenga un fallo.</string>
     <string name="settings_folk_mount_nomount_ui_unconfirmed">No se confirmó que la interfaz de NoMount estuviera lista; el próximo arranque usará el motor Built-in.</string>
     <string name="settings_folk_mount_step_interrupted">Un paso de montaje anterior no terminó; este arranque lo omitió para evitar repetir el mismo fallo.</string>
+    <string name="settings_folk_mount_full_reboot_required">Es posible que los montajes o las reglas anteriores sigan activos. Un reinicio suave no puede sustituirlos de forma segura; se requiere un reinicio completo.</string>
     <string name="settings_folk_mount_write_failed">No se pudo cambiar el modo de Folk Mount.</string>
     <string name="settings_nomount">NoMount</string>
     <string name="nomount_section_driver">Controlador</string>
@@ -1102,4 +1103,18 @@
     <string name="susfs_priority_missing">No instalada o no disponible temporalmente</string>
     <string name="susfs_priority_load_error">No se pudo cargar la lista de aplicaciones.</string>
     <string name="susfs_priority_empty">No hay aplicaciones coincidentes.</string>
+    <string name="manager_update_title">Actualizar el gestor a %s</string>
+    <string name="manager_update_in_app">Actualizar en la aplicación</string>
+    <string name="manager_update_browser">Abrir en el navegador</string>
+    <string name="manager_update_hide">Ocultar</string>
+    <string name="manager_update_downloading">Descargando… %1$d%%</string>
+    <string name="manager_update_installing">Instalando…</string>
+    <string name="manager_update_installed">Gestor actualizado</string>
+    <string name="manager_update_submitted">Solicitud de instalación enviada</string>
+    <string name="manager_update_failed">No se pudo actualizar el gestor</string>
+    <string name="manager_update_download_failed">No se pudo descargar la actualización</string>
+    <string name="manager_update_bad_source">Origen de descarga de la actualización no válido</string>
+    <string name="manager_update_invalid_apk">No se pudo verificar el APK descargado</string>
+    <string name="manager_update_unsupported_arch">Esta actualización no es compatible con la arquitectura del dispositivo</string>
+    <string name="manager_update_install_failed">No se pudo completar la instalación</string>
 </resources>

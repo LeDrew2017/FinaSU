@@ -384,6 +384,7 @@
     <string name="settings_folk_mount_nomount_ui_fallback">上回开火没确认 NoMount 界面备齐；这回先让 Built-in 家伙掌勺。这可不能证明 NoMount 坏了嘞</string>
     <string name="settings_folk_mount_nomount_ui_unconfirmed">没确认 NoMount 界面备齐；下回开火先用 Built-in 家伙撑场嘞</string>
     <string name="settings_folk_mount_step_interrupted">上回挂载没走完；这回先跳过，免得同一锅又糊嘞</string>
+    <string name="settings_folk_mount_full_reboot_required">上回的挂载或规则可能还生效嘞，光软重启没法稳妥换掉，得完整重启设备。</string>
     <string name="settings_folk_mount_write_failed">Folk Mount 模式没改成。</string>
     <string name="settings_nomount">NoMount</string>
     <string name="nomount_section_driver">驱动</string>
@@ -1102,4 +1103,18 @@
     <string name="susfs_priority_missing">当前没装，或暂时读不到</string>
     <string name="susfs_priority_load_error">应用菜单读取失败。</string>
     <string name="susfs_priority_empty">没找到匹配的应用。</string>
+    <string name="manager_update_title">把管理器换新到 %s</string>
+    <string name="manager_update_in_app">在应用里换新</string>
+    <string name="manager_update_browser">去浏览器打开</string>
+    <string name="manager_update_hide">先收起来</string>
+    <string name="manager_update_downloading">正在下载… %1$d%%</string>
+    <string name="manager_update_installing">正在安装…</string>
+    <string name="manager_update_installed">管理器换新啦</string>
+    <string name="manager_update_submitted">安装请求已送出</string>
+    <string name="manager_update_failed">管理器没换新成功</string>
+    <string name="manager_update_download_failed">更新没下载下来</string>
+    <string name="manager_update_bad_source">更新下载地址不对</string>
+    <string name="manager_update_invalid_apk">下载的 APK 没通过检查</string>
+    <string name="manager_update_unsupported_arch">这个更新不适合当前设备架构</string>
+    <string name="manager_update_install_failed">没装成功</string>
 </resources>

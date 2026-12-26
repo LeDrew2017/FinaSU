@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.GridView
@@ -1003,6 +1004,9 @@ fun FunctionCategoryContent(uiState: SettingsUiState, actions: SettingsScreenAct
                                 null -> stringResource(id = R.string.settings_folk_mount_boot_provider_unknown)
                             }
                             val compatHint = when {
+                                folkMountStatus.bootWarningCode == "mount_full_reboot_required" ->
+                                    folkMountWarningText(folkMountStatus)
+
                                 mode == FolkMountMode.BUILTIN && folkMountStatus.metamoduleEnabled ->
                                     stringResource(id = R.string.settings_folk_mount_metamodule_compat_hint)
 
@@ -1019,7 +1023,9 @@ fun FunctionCategoryContent(uiState: SettingsUiState, actions: SettingsScreenAct
                             listOfNotNull(
                                 base,
                                 bootLine,
-                                stringResource(id = R.string.settings_folk_mount_reboot_hint),
+                                if (folkMountStatus.bootWarningCode != "mount_full_reboot_required") {
+                                    stringResource(id = R.string.settings_folk_mount_reboot_hint)
+                                } else null,
                                 compatHint,
                             ).joinToString("\n")
                         }
@@ -1092,6 +1098,19 @@ fun FunctionCategoryContent(uiState: SettingsUiState, actions: SettingsScreenAct
                         },
                         leadingContent = { Icon(Icons.Filled.WifiOff, null) },
                         onClick = actions.onOpenNetIsolate,
+                        trailingContent = {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                        },
+                    )
+                },
+                {
+                    SettingsItem(
+                        headlineContent = { Text(stringResource(id = R.string.settings_path_hide)) },
+                        supportingContent = {
+                            Text(stringResource(id = R.string.settings_path_hide_summary))
+                        },
+                        leadingContent = { Icon(Icons.Filled.FolderOff, null) },
+                        onClick = actions.onOpenPathHide,
                         trailingContent = {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
                         },

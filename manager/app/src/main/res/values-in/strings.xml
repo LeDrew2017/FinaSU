@@ -384,6 +384,7 @@
     <string name="settings_folk_mount_nomount_ui_fallback">Boot sebelumnya tidak mengonfirmasi kesiapan antarmuka NoMount; boot ini menggunakan mesin Built-in. Ini tidak membuktikan NoMount bermasalah.</string>
     <string name="settings_folk_mount_nomount_ui_unconfirmed">Kesiapan antarmuka NoMount tidak terkonfirmasi; boot berikutnya akan menggunakan mesin Built-in.</string>
     <string name="settings_folk_mount_step_interrupted">Langkah pemasangan sebelumnya tidak selesai; boot ini melewatinya agar kegagalan yang sama tidak terulang.</string>
+    <string name="settings_folk_mount_full_reboot_required">Mount atau aturan sebelumnya mungkin masih aktif. Reboot lunak tidak dapat menggantinya dengan aman; perangkat perlu di-reboot sepenuhnya.</string>
     <string name="settings_folk_mount_write_failed">Gagal mengubah mode Folk Mount.</string>
     <string name="settings_nomount">NoMount</string>
     <string name="nomount_section_driver">Driver</string>
@@ -1102,4 +1103,18 @@
     <string name="susfs_priority_missing">Tidak terpasang atau sementara tidak tersedia</string>
     <string name="susfs_priority_load_error">Tidak dapat memuat daftar aplikasi.</string>
     <string name="susfs_priority_empty">Tidak ada aplikasi yang cocok.</string>
+    <string name="manager_update_title">Perbarui pengelola ke %s</string>
+    <string name="manager_update_in_app">Perbarui di aplikasi</string>
+    <string name="manager_update_browser">Buka di browser</string>
+    <string name="manager_update_hide">Sembunyikan</string>
+    <string name="manager_update_downloading">Mengunduh… %1$d%%</string>
+    <string name="manager_update_installing">Menginstal…</string>
+    <string name="manager_update_installed">Pengelola telah diperbarui</string>
+    <string name="manager_update_submitted">Permintaan penginstalan dikirim</string>
+    <string name="manager_update_failed">Gagal memperbarui pengelola</string>
+    <string name="manager_update_download_failed">Gagal mengunduh pembaruan</string>
+    <string name="manager_update_bad_source">Sumber unduhan pembaruan tidak valid</string>
+    <string name="manager_update_invalid_apk">APK yang diunduh gagal diverifikasi</string>
+    <string name="manager_update_unsupported_arch">Pembaruan ini tidak mendukung arsitektur perangkat ini</string>
+    <string name="manager_update_install_failed">Penginstalan gagal</string>
 </resources>

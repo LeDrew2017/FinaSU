@@ -384,6 +384,7 @@
     <string name="settings_folk_mount_nomount_ui_fallback">上次启动没确认 NoMount 界面准备好喵；这次先用 Built-in 引擎啦。这不代表 NoMount 坏掉哦</string>
     <string name="settings_folk_mount_nomount_ui_unconfirmed">没确认 NoMount 界面准备好喵；下次启动会先用 Built-in 引擎哒</string>
     <string name="settings_folk_mount_step_interrupted">上次挂载步骤没走完喵；这次先跳过它，免得再踩同一个坑哒</string>
+    <string name="settings_folk_mount_full_reboot_required">旧挂载或规则可能还在生效喵。软重启没法安全替换它们，请完整重启设备。</string>
     <string name="settings_folk_mount_write_failed">改 Folk Mount 模式失败啦喵…</string>
     <string name="settings_nomount">NoMount</string>
     <string name="nomount_section_driver">驱动</string>
@@ -1102,4 +1103,18 @@
     <string name="susfs_priority_missing">当前没装，或暂时读不到喵</string>
     <string name="susfs_priority_load_error">应用列表读取失败喵。</string>
     <string name="susfs_priority_empty">没有找到匹配的应用喵。</string>
+    <string name="manager_update_title">把管理器更新到 %s 喵</string>
+    <string name="manager_update_in_app">在应用里更新喵</string>
+    <string name="manager_update_browser">用浏览器打开</string>
+    <string name="manager_update_hide">先藏起来</string>
+    <string name="manager_update_downloading">正在下载喵… %1$d%%</string>
+    <string name="manager_update_installing">正在安装喵…</string>
+    <string name="manager_update_installed">管理器更新好啦！</string>
+    <string name="manager_update_submitted">安装请求送出去啦</string>
+    <string name="manager_update_failed">管理器没更新成功喵</string>
+    <string name="manager_update_download_failed">没能下载更新喵</string>
+    <string name="manager_update_bad_source">更新下载地址不对喵</string>
+    <string name="manager_update_invalid_apk">下载的 APK 没通过检查喵</string>
+    <string name="manager_update_unsupported_arch">这个更新不支持当前设备架构喵</string>
+    <string name="manager_update_install_failed">安装失败了喵</string>
 </resources>

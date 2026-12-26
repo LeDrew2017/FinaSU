@@ -385,6 +385,7 @@
     <string name="settings_folk_mount_nomount_ui_fallback">上次開機未確認 NoMount 介面已就緒；本次開機使用 Built-in 引擎。這不代表 NoMount 發生故障。</string>
     <string name="settings_folk_mount_nomount_ui_unconfirmed">未確認 NoMount 介面已就緒；下次開機會使用 Built-in 引擎。</string>
     <string name="settings_folk_mount_step_interrupted">上次掛載步驟未完成；本次開機已跳過該步驟，以免再次發生相同故障。</string>
+    <string name="settings_folk_mount_full_reboot_required">先前的掛載或規則可能仍在生效。軟重啟無法安全替換，請完整重新啟動裝置。</string>
     <string name="settings_folk_mount_write_failed">變更 Folk Mount 模式失敗。</string>
     <string name="settings_nomount">NoMount</string>
     <string name="nomount_section_driver">驅動程式</string>
@@ -1102,4 +1103,18 @@
     <string name="susfs_priority_missing">未安裝或目前無法讀取</string>
     <string name="susfs_priority_load_error">無法讀取應用程式清單。</string>
     <string name="susfs_priority_empty">沒有符合的應用程式。</string>
+    <string name="manager_update_title">將管理器更新至 %s</string>
+    <string name="manager_update_in_app">在應用程式內更新</string>
+    <string name="manager_update_browser">在瀏覽器中開啟</string>
+    <string name="manager_update_hide">隱藏</string>
+    <string name="manager_update_downloading">正在下載… %1$d%%</string>
+    <string name="manager_update_installing">正在安裝…</string>
+    <string name="manager_update_installed">管理器已更新</string>
+    <string name="manager_update_submitted">已送出安裝要求</string>
+    <string name="manager_update_failed">管理器更新失敗</string>
+    <string name="manager_update_download_failed">無法下載更新</string>
+    <string name="manager_update_bad_source">更新下載來源無效</string>
+    <string name="manager_update_invalid_apk">下載的 APK 未通過驗證</string>
+    <string name="manager_update_unsupported_arch">此更新不支援目前裝置的架構</string>
+    <string name="manager_update_install_failed">安裝失敗</string>
 </resources>
