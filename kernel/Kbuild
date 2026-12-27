@@ -89,6 +89,28 @@ ccflags-y += -DKSU_SUSFS_NATIVE=1
 else
 kernelsu-objs += extension/susfs.o
 endif
+
+ifeq ($(CONFIG_KSU_SUSFS_SUS_PATH),y)
+# SUSFS ports vary independently of LINUX_VERSION_CODE. Probe the actual
+# implementation rather than guessing the inode helper ABI from the release.
+SUSFS_PATH_SOURCE := $(srctree)/fs/susfs.c
+SUSFS_PATH_API := $(shell \
+	if grep -zEq 'bool[[:space:]]+susfs_is_inode_sus_path[[:space:]]*\([[:space:]]*struct[[:space:]]+inode[[:space:]]*\*[[:space:]]*[[:alnum:]_]+[[:space:]]*\)' "$(SUSFS_PATH_SOURCE)"; then echo inode; \
+	elif grep -zEq 'bool[[:space:]]+susfs_is_inode_sus_path[[:space:]]*\([[:space:]]*const[[:space:]]+struct[[:space:]]+mnt_idmap[[:space:]]*\*[[:space:]]*[[:alnum:]_]+[[:space:]]*,[[:space:]]*struct[[:space:]]+inode[[:space:]]*\*[[:space:]]*[[:alnum:]_]+[[:space:]]*\)' "$(SUSFS_PATH_SOURCE)"; then echo const-idmap; \
+	elif grep -zEq 'bool[[:space:]]+susfs_is_inode_sus_path[[:space:]]*\([[:space:]]*struct[[:space:]]+mnt_idmap[[:space:]]*\*[[:space:]]*[[:alnum:]_]+[[:space:]]*,[[:space:]]*struct[[:space:]]+inode[[:space:]]*\*[[:space:]]*[[:alnum:]_]+[[:space:]]*\)' "$(SUSFS_PATH_SOURCE)"; then echo idmap; fi)
+ifeq ($(SUSFS_PATH_API),inode)
+ccflags-y += -DKSU_SUSFS_PATH_INODE_ONLY=1
+else ifeq ($(SUSFS_PATH_API),const-idmap)
+ccflags-y += -DKSU_SUSFS_PATH_CONST_IDMAP=1
+else ifneq ($(SUSFS_PATH_API),idmap)
+$(error Unknown SUSFS inode path helper signature in $(SUSFS_PATH_SOURCE))
+endif
+
+# Older and native SUSFS ports do not necessarily supply this helper.
+ifeq ($(shell grep -zEq 'bool[[:space:]]+susfs_is_fuse_dirent_sus_path[[:space:]]*\([[:space:]]*struct[[:space:]]+super_block[[:space:]]*\*[[:space:]]*[[:alnum:]_]+[[:space:]]*,[[:space:]]*u64[[:space:]]+[[:alnum:]_]+[[:space:]]*\)[[:space:]]*\{' "$(SUSFS_PATH_SOURCE)" && echo y),y)
+ccflags-y += -DKSU_SUSFS_HAS_FUSE_DIRENT=1
+endif
+endif
 endif
 
 ifdef KBUILD_EXTMOD
