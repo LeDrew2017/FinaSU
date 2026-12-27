@@ -939,16 +939,20 @@ static bool ph_preserved_dirent_filter(struct file *dir, const char *name, int n
     bool hidden;
 
 #if defined(KSU_SUSFS_NATIVE) && defined(KSU_SUSFS_PATH_INODE_ONLY) && !defined(KSU_SUSFS_HAS_FUSE_DIRENT)
+    struct dentry *parent = dir->f_path.dentry;
     struct qstr qname = QSTR_INIT((const unsigned char *)name, name_len);
-    struct dentry *dentry;
+    struct dentry *dentry = NULL;
 
     /* Match the native readdir filter: tmpfs inodes may not be hashed.
      * Only inspect cached dentries while the filesystem iterator is locked.
      */
     if (current_uid().val % 100000 < 10000)
         return false;
-    dentry = d_hash_and_lookup(dir->f_path.dentry, &qname);
-    if (!IS_ERR_OR_NULL(dentry)) {
+    /* Use the public dcache interface, including the filesystem's hash. */
+    qname.hash = full_name_hash(parent, name, name_len);
+    if (!(parent->d_flags & DCACHE_OP_HASH) || parent->d_op->d_hash(parent, &qname) >= 0)
+        dentry = d_lookup(parent, &qname);
+    if (dentry) {
         inode = d_inode(dentry);
         hidden = inode && susfs_is_inode_sus_path(inode);
         dput(dentry);
