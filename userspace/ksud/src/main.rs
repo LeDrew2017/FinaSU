@@ -16,6 +16,8 @@ mod anykernel3;
 mod apk_sign;
 mod assets;
 #[cfg(any(target_os = "android", test))]
+mod auto_safe_mode;
+#[cfg(any(target_os = "android", test))]
 mod boot_facts;
 #[cfg(any(target_os = "android", test))]
 mod boot_hide;
@@ -31,6 +33,8 @@ mod defs;
 mod dynamic_manager;
 #[cfg(target_os = "android")]
 mod feature;
+#[cfg(any(target_os = "android", test))]
+mod feature_config;
 mod feature_id;
 #[cfg(target_os = "android")]
 mod hot_install;
@@ -65,6 +69,9 @@ mod module_markers;
 mod mount_capture;
 #[cfg(any(target_os = "android", test))]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod mount_flow;
+#[cfg(any(target_os = "android", test))]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod mount_guard;
 mod mount_plan;
 mod mount_ui;
@@ -76,6 +83,10 @@ mod nomount;
 #[cfg(any(target_os = "android", test))]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod nomount_plan;
+#[cfg(target_os = "android")]
+mod path_hide;
+#[cfg(any(target_os = "android", test))]
+mod path_hide_state;
 #[cfg(any(target_os = "android", test))]
 mod plugin;
 #[cfg(any(target_os = "android", test))]

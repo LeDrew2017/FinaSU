@@ -46,7 +46,7 @@ A source-integrated build can use either compile-time syscall backend:
 
 `CONFIG_KSU_SUSFS=y` enables the SUSFS feature layer; it does not select Inline. **Tracepoint + SUSFS** and **SUSFS Inline** are separate builds. The latter also requires `CONFIG_KSU=y` and cannot be loaded as an LKM.
 
-Inline does not register the generic syscall tracepoint, dispatcher or kprobes replaced by direct entries. The build checks the kernel source that is actually being compiled for the required `ksu_handle_*` calls. Missing entries, old hook names or Manual Hook conflicts fail the build; there is no fallback to Tracepoint.
+Inline does not register the generic syscall tracepoint, dispatcher or kprobes replaced by direct entries. The build checks the kernel source being compiled for the required `ksu_handle_*` calls. Missing entries, old hook names or conflicting hook configuration fail the build; there is no fallback to Tracepoint.
 
 ## The SUSFS-LKM Alternative
 
@@ -105,6 +105,24 @@ FinaSU will not patch the kernel, install a `.ko` or load an LKM for you. Loadin
 - Apps sharing the same app ID, including other Android users, are affected together.
 - Clearing the selection clears the kernel filter list; **Stop managing** only stops sending the list and does not clear a filter that is already in effect.
 - The kernel accepting a list does not mean every app was verified, nor that the effect matches expectations. Reboot as needed and check the target apps yourself.
+
+## SUS Path UID Filter
+
+The **SUS path UID filter** in Basic settings limits which apps can see paths marked as SUS paths by SUSFS. Once a filter is set, only selected apps can normally see those paths; every other app treats them as non-existent.
+
+- The picker lists regular apps only (UID 10000–19999); apps sharing a UID are affected together.
+- Saving from the picker requires at least one app. Applying replaces the kernel list immediately without a reboot; whether the kernel accepted it is shown by the receipt.
+- To save an empty list, choose **Clear filter list** in Basic settings. Saving and applying an empty list restores the default: SUS paths are hidden from all apps. The picker also points to that entry.
+- This command requires a kernel with `CONFIG_KSU_SUSFS_SUS_PATH`. FinaSU relies on the kernel receipt when the capability is unconfirmed; a failure is not recorded as applied.
+- **Stop managing** only stops sending this setting and does not clear a filter list that is already in effect.
+
+## Rule and Configuration Notes
+
+- **Add app paths**: adds `/sdcard/Android/data/<package>` and `/data/media/0/Android/data/<package>` for each selected app, plus that app's first existing UID cgroup directory under `/sys/fs/cgroup/`. It does not switch mount paths or modify other apps' path rules.
+- **Loop path limit**: a path rule with "repeat for new app processes" cannot start with `/storage/` or `/sdcard/`. Use a one-time rule for these paths instead; the page rejects saving and explains why.
+- **Reset saved configuration**: **Reset saved configuration** on the Overview page clears only the SUSFS configuration saved by FinaSU and turns off automatic application at boot. It does not clear existing kernel rules or third-party configuration. Modifying or removing already applied rules still requires a reboot.
+- **Post-mount kstat retry**: a failed kstat update in the post-mount stage is retried once automatically; if it still fails, the receipt records the failure instead of retrying indefinitely.
+- **Relation to independent path hiding**: a kernel built with `CONFIG_KSU_SUSFS_SUS_PATH=y` does not compile the independent path hiding backend, and SUSFS handles path hiding. On other kernels, while SUSFS is running it takes priority for path hiding: FinaSU's [Path Hiding](/en/builtin/path-hide/) cannot be enabled or reapplied, and saved rules are not applied at boot.
 
 ## Usage Boundaries
 

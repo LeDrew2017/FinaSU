@@ -37,6 +37,9 @@ ccflags-y += -DKSU_HAS_KVCALLOC
 endif
 
 ifeq ($(CONFIG_KSU),y)
+ifeq ($(filter y,$(CONFIG_KSU_HOOK_TRACEPOINT) $(CONFIG_KSU_HOOK_SUSFS_INLINE)),)
+$(error Built-in KernelSU requires a hook backend; enable syscall tracing for Tracepoint)
+endif
 ifneq ($(CONFIG_KALLSYMS_ALL),y)
 $(error Built-in KernelSU requires CONFIG_KALLSYMS_ALL=y for runtime data symbols such as sys_call_table)
 endif
@@ -104,6 +107,7 @@ kernelsu-objs += feature/adb_root.o
 kernelsu-objs += feature/shell_su_adb_only.o
 kernelsu-objs += feature/avc_spoof.o
 kernelsu-objs += feature/mount_view_filter.o
+kernelsu-objs += feature/path_hide.o
 
 kernelsu-$(CONFIG_KSU_SUSFS) += extension/susfs.o
 
@@ -238,6 +242,14 @@ obj-$(CONFIG_KSU) += kernelsu.o
 
 MDIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
+# compat/legacy.mk covers Linux 4.19 and later. On 4.14 it would drop features
+# this branch supports through infra/legacy_compat.c, such as the file wrapper.
+ifeq ($(CONFIG_KSU),y)
+ifneq ($(VERSION).$(PATCHLEVEL),4.14)
+include $(KSU_KERNEL_DIR)/compat/legacy.mk
+endif
+endif
+
 # Workaround bazel
 # https://github.com/tiann/KernelSU/pull/316#issuecomment-1479043219
 GIT := $(shell PATH="$$PATH":/usr/bin:/usr/local/bin which git)
@@ -273,8 +285,8 @@ KSU_VERSION_FULL := v$(if $(KSU_VERSION_TAG),$(KSU_VERSION_TAG),unknown)-$(KSU_V
 else
 # If there is no .git directory, use default version
 $(warning "KSU_GIT_VERSION not defined! It is better to make KernelSU a git repository!")
-ccflags-y += -DKSU_VERSION=33434
-KSU_VERSION_FULL := v2.0.6-2021267c@master
+ccflags-y += -DKSU_VERSION=33493
+KSU_VERSION_FULL := v2.3.0-34e9932b@master
 endif
 
 $(info -- KernelSU version full: $(KSU_VERSION_FULL))

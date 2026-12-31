@@ -31,6 +31,7 @@ fn request_fastbootd_reboot() -> bool {
 }
 
 pub fn on_post_fs_data() -> Result<()> {
+    let started = Instant::now();
     if let Err(e) = ksucalls::ensure_uapi_version_matched() {
         error!("{e:#}, skip on_post_fs_data");
         return Ok(());
@@ -58,18 +59,32 @@ pub fn on_post_fs_data() -> Result<()> {
     let _ = catch_bootlog("logcat", &["logcat", "-b", "all"]);
     let _ = catch_bootlog("dmesg", &["dmesg", "-w", "-r"]);
 
+    let has_magisk = utils::has_magisk();
+    if !has_magisk
+        && !ksucalls::is_late_load()
+        && utils::getprop("sys.boot_completed").as_deref() != Some("1")
+    {
+        match crate::auto_safe_mode::start() {
+            Ok(true) => warn!("Two incomplete boots, entering automatic safe mode"),
+            Ok(false) => {}
+            Err(e) => warn!("Cannot record boot attempt: {e:#}"),
+        }
+    }
     let boot_safe_mode = crate::utils::is_safe_mode();
     if boot_safe_mode && let Err(e) = crate::kernel_module::disable_all_for_safe_mode() {
         warn!("disable managed kernel modules failed: {e}");
     }
 
-    if utils::has_magisk() {
+    if has_magisk {
         warn!("Magisk detected, skip post-fs-data!");
         return Ok(());
     }
 
+    crate::module::init_module_dirs();
+
     let safe_mode = boot_safe_mode;
-    let wait = ScriptWait::Until(Instant::now() + defs::BOOT_STAGE_TIMEOUT);
+    let deadline = Instant::now() + defs::BOOT_STAGE_TIMEOUT;
+    let wait = ScriptWait::Until(deadline);
 
     if safe_mode {
         // we should still ensure module directory exists in safe mode
@@ -102,7 +117,7 @@ pub fn on_post_fs_data() -> Result<()> {
         warn!("handle updated modules failed: {e}");
     }
 
-    if let Err(e) = prune_modules() {
+    if let Err(e) = prune_modules(Some(Instant::now() + defs::BOOT_STAGE_TIMEOUT)) {
         warn!("prune modules failed: {e}");
     }
 
@@ -205,8 +220,8 @@ pub fn on_post_fs_data() -> Result<()> {
         Err(e) => warn!("umount config could not be read or applied: {e:#}"),
     }
 
-    crate::susfs::boot("post-mount");
     run_stage("post-mount", wait);
+    crate::path_hide::boot_apply(false);
 
     if let Err(e) = crate::zygisk::post_fs_data(safe_mode) {
         warn!("FolkZygisk startup skipped/failed: {e:#}");
@@ -218,6 +233,10 @@ pub fn on_post_fs_data() -> Result<()> {
 
     std::env::set_current_dir("/").with_context(|| "failed to chdir to /")?;
 
+    info!(
+        "post-fs-data finished in {} ms",
+        started.elapsed().as_millis()
+    );
     Ok(())
 }
 
@@ -279,6 +298,9 @@ pub fn on_services() {
     }
 
     info!("on_services triggered!");
+    if crate::auto_safe_mode::active() {
+        return;
+    }
     if let Err(e) = crate::zygisk::services() {
         warn!("FolkZygisk health check failed: {e:#}");
     }
@@ -296,6 +318,9 @@ pub fn on_boot_completed() {
 
     ksucalls::report_boot_complete();
     info!("on_boot_completed triggered!");
+    if let Err(e) = crate::auto_safe_mode::complete() {
+        warn!("Cannot clear boot attempts: {e:#}");
+    }
     crate::preinit::on_boot_completed();
     // The boot reached a usable state, so the step recorded for it finished:
     // dropping that record is what tells the next boot which provider may run
@@ -313,6 +338,7 @@ pub fn on_boot_completed() {
     }
 
     run_stage("boot-completed", ScriptWait::NoWait);
+    crate::path_hide::boot_apply(true);
 }
 
 fn catch_bootlog(logname: &str, command: &[&str]) -> Result<()> {

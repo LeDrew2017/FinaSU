@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.GridView
@@ -92,6 +93,8 @@ import me.weishu.kernelsu.data.model.UiSkin
 import me.weishu.kernelsu.data.security.SecurityTarget
 import me.weishu.kernelsu.media.VisualMediaConfig
 import me.weishu.kernelsu.modulebanner.ModuleBannerConfig
+import me.weishu.kernelsu.ui.component.bottombar.NavMode
+import me.weishu.kernelsu.ui.component.bottombar.NavModeConfig
 import me.weishu.kernelsu.ui.component.settings.SettingsCategory
 import me.weishu.kernelsu.ui.navigation3.Route
 import me.weishu.kernelsu.ui.screen.settings.SettingsUiState
@@ -242,6 +245,15 @@ val settingsSearchIndex: List<SettingsSearchEntry> = buildList {
             summaryRes = R.string.settings_github_mirror_summary,
             icon = Icons.Filled.Speed,
             aliases = listOf("github", "mirror", "proxy", "download", "slow"),
+        )
+    )
+    add(
+        SettingsCategory.GENERAL.row(
+            id = "general.auto_safe_mode",
+            titleRes = R.string.auto_safe_mode,
+            summaryRes = R.string.auto_safe_mode_summary,
+            icon = Icons.Filled.Security,
+            aliases = listOf("bootloop", "safe mode", "救砖", "卡开机", "救磚", "卡開機"),
         )
     )
     add(
@@ -562,6 +574,20 @@ val settingsSearchIndex: List<SettingsSearchEntry> = buildList {
             summaryRes = R.string.settings_swipe_switch_pages_summary,
             icon = Icons.Rounded.SwipeLeft,
             aliases = listOf("navigation", "swipe", "page", "gesture", "horizontal"),
+        )
+    )
+    add(
+        SettingsCategory.BEHAVIOR.row(
+            id = "behavior.nav_hide_labels",
+            titleRes = R.string.settings_nav_hide_labels,
+            summaryRes = R.string.settings_nav_hide_labels_summary,
+            icon = Icons.AutoMirrored.Rounded.LabelOff,
+            aliases = listOf("navigation", "label", "title", "hide", "icon"),
+            available = {
+                it.uiSkin == UiSkin.COUI ||
+                    NavModeConfig.mode == NavMode.Auto ||
+                    NavModeConfig.mode == NavMode.Bottom
+            },
         )
     )
     add(
@@ -995,6 +1021,16 @@ val settingsSearchIndex: List<SettingsSearchEntry> = buildList {
             icon = Icons.Filled.WifiOff,
             route = Route.NetIsolate,
             aliases = listOf("network", "isolate", "offline", "uid", "网络隔离", "断网"),
+        )
+    )
+    add(
+        SettingsCategory.FUNCTION.page(
+            id = "function.path_hide",
+            titleRes = R.string.settings_path_hide,
+            summaryRes = R.string.settings_path_hide_summary,
+            icon = Icons.Filled.FolderOff,
+            route = Route.PathHide,
+            aliases = listOf("path", "hide", "file", "directory", "built-in", "路径隐藏", "文件隐藏", "目录隐藏"),
         )
     )
 

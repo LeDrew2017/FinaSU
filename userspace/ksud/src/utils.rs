@@ -160,7 +160,7 @@ pub fn is_safe_mode() -> bool {
     }
     let safemode = ksucalls::check_kernel_safemode();
     log::info!("kernel_safemode: {safemode}");
-    safemode
+    safemode || crate::auto_safe_mode::active()
 }
 
 pub fn get_zip_uncompressed_size(zip_path: &str) -> Result<u64> {
@@ -302,7 +302,7 @@ pub fn uninstall(package_name: &str) -> Result<()> {
     if Path::new(defs::MODULE_DIR).exists() {
         println!("- Uninstall modules..");
         module::uninstall_all_modules()?;
-        module::prune_modules()?;
+        module::prune_modules(None)?;
     }
     println!("- Removing directories..");
     std::fs::remove_dir_all(defs::WORKING_DIR).ok();

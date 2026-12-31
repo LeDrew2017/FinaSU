@@ -17,7 +17,7 @@ use regex_lite::Regex;
 use std::{
     collections::{BTreeMap, HashMap},
     env::var as env_var,
-    fs::{File, Permissions, canonicalize, remove_dir_all, set_permissions},
+    fs::{DirBuilder, File, Permissions, canonicalize, remove_dir_all, set_permissions},
     io::Cursor,
     path::{Path, PathBuf},
     process::Command,
@@ -32,7 +32,8 @@ use zip_extensions::inflate::zip_extract::zip_extract_file_to_memory;
 
 use crate::defs::{MODULE_DIR, MODULE_UPDATE_DIR, UPDATE_FILE_NAME};
 use crate::module::ModuleType::{Active, All};
-use std::os::unix::{prelude::PermissionsExt, process::CommandExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
 
 const INSTALLER_CONTENT: &str = include_str!("./installer.sh");
 const INSTALL_MODULE_SCRIPT: &str = concatcp!(
@@ -103,12 +104,17 @@ fn exec_install_script(module_file: &str, is_metamodule: bool, module_id: &str) 
     let install_script =
         metamodule::get_install_script(is_metamodule, INSTALLER_CONTENT, INSTALL_MODULE_SCRIPT)?;
 
-    let result = Command::new(assets::BUSYBOX_PATH)
+    let mut command = Command::new(assets::BUSYBOX_PATH);
+    command
         .args(["sh", "-c", &install_script])
         .envs(get_common_script_envs(Some(module_id)))
+        .env_remove("ZYGISK_ENABLED")
         .env("OUTFD", "1")
-        .env("ZIPFILE", realpath)
-        .status()?;
+        .env("ZIPFILE", realpath);
+    if crate::zygisk::builtin_is_injected() {
+        command.env("ZYGISK_ENABLED", "1");
+    }
+    let result = command.status()?;
     ensure!(result.success(), "Failed to install module script");
     Ok(())
 }
@@ -299,6 +305,63 @@ pub fn exec_script<T: AsRef<Path>>(path: T, wait: ScriptWait) -> Result<()> {
     exec_script_with(path, wait, |_| {})
 }
 
+#[derive(Debug)]
+pub struct BootScriptDeadlineElapsed;
+
+#[derive(Debug)]
+struct BootScriptTimedOut;
+
+impl std::fmt::Display for BootScriptTimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Boot script timed out")
+    }
+}
+
+impl std::fmt::Display for BootScriptDeadlineElapsed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Boot script deadline already elapsed")
+    }
+}
+
+pub fn exec_boot_script(command: &mut Command, deadline: Instant) -> Result<()> {
+    if Instant::now() >= deadline {
+        return Err(anyhow!(BootScriptDeadlineElapsed));
+    }
+    let sigchld = SigchldBlock::block()?;
+    let original_sigmask = sigchld.previous;
+    command.process_group(0);
+    unsafe {
+        command.pre_exec(move || {
+            if libc::sigprocmask(
+                libc::SIG_SETMASK,
+                &raw const original_sigmask,
+                std::ptr::null_mut(),
+            ) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let child = command.spawn()?;
+    let pid = child.id() as libc::pid_t;
+    match sigchld.wait_status_until(pid, deadline) {
+        Ok(Some(status)) if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 => Ok(()),
+        Ok(Some(status)) => bail!("Boot script exited unsuccessfully (wait status {status})"),
+        result => {
+            if unsafe { libc::kill(-pid, libc::SIGKILL) } != 0 {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::ESRCH) {
+                    warn!("Failed to stop boot script process group {pid}: {error}");
+                }
+            }
+            let _ = sigchld.wait_status_until(pid, Instant::now());
+            result?;
+            Err(anyhow!(BootScriptTimedOut))
+        }
+    }
+}
+
 pub fn exec_script_with<T: AsRef<Path>>(
     path: T,
     wait: ScriptWait,
@@ -444,7 +507,7 @@ pub fn load_system_prop() -> Result<()> {
     Ok(())
 }
 
-pub fn prune_modules() -> Result<()> {
+pub fn prune_modules(deadline: Option<Instant>) -> Result<()> {
     foreach_module(All, |module| {
         if !module.join(defs::REMOVE_FILE_NAME).exists() {
             return Ok(());
@@ -459,21 +522,55 @@ pub fn prune_modules() -> Result<()> {
         let is_metamodule =
             read_module_prop(module).is_ok_and(|props| metamodule::is_metamodule(&props));
 
-        if is_metamodule {
+        if !is_metamodule && let Err(e) = metamodule::exec_metauninstall_script(module_id, deadline)
+        {
+            warn!("Failed to exec metamodule uninstall for {module_id}: {e}");
+            if e.is::<BootScriptDeadlineElapsed>() || e.is::<BootScriptTimedOut>() {
+                return Ok(());
+            }
+        }
+
+        if is_metamodule && deadline.is_none() {
             info!("Removing metamodule symlink");
             if let Err(e) = metamodule::remove_symlink() {
                 warn!("Failed to remove metamodule symlink: {e}");
             }
-        } else if let Err(e) = metamodule::exec_metauninstall_script(module_id) {
-            warn!("Failed to exec metamodule uninstall for {module_id}: {e}");
         }
 
         // Then execute module's own uninstall.sh
         let uninstaller = module.join("uninstall.sh");
-        if uninstaller.exists()
-            && let Err(e) = exec_script(uninstaller, ScriptWait::Forever)
+        if uninstaller.exists() {
+            if let Some(deadline) = deadline {
+                let mut command = Command::new(assets::BUSYBOX_PATH);
+                command
+                    .current_dir(module)
+                    .arg("sh")
+                    .arg(&uninstaller)
+                    .envs(get_common_script_envs(Some(module_id)));
+                unsafe {
+                    command.pre_exec(|| {
+                        switch_cgroups();
+                        Ok(())
+                    });
+                }
+                let result = exec_boot_script(&mut command, deadline);
+                if let Err(e) = result {
+                    if e.is::<BootScriptDeadlineElapsed>() || e.is::<BootScriptTimedOut>() {
+                        warn!("Deferring removal of {module_id}: {e:#}");
+                        return Ok(());
+                    }
+                    warn!("Failed to exec uninstaller: {e:#}");
+                }
+            } else if let Err(e) = exec_script(uninstaller, ScriptWait::Forever) {
+                warn!("Failed to exec uninstaller: {e}");
+            }
+        }
+
+        if is_metamodule
+            && deadline.is_some()
+            && let Err(e) = metamodule::remove_symlink()
         {
-            warn!("Failed to exec uninstaller: {e}");
+            warn!("Failed to remove metamodule symlink: {e}");
         }
 
         // Clear module configs before removing module directory
@@ -659,6 +756,37 @@ pub fn regenerate_preinit() -> Result<()> {
     Ok(())
 }
 
+fn ensure_module_dir(dir: &str) -> Result<()> {
+    const MODE: u32 = 0o755;
+
+    // A trailing slash would follow a directory symlink even with O_NOFOLLOW
+    let dir = dir.trim_end_matches('/');
+    DirBuilder::new()
+        .recursive(true)
+        .mode(MODE)
+        .create(dir)
+        .with_context(|| format!("Failed to create {dir}"))?;
+
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)
+        .with_context(|| format!("Failed to open {dir}"))?;
+    if file.metadata()?.permissions().mode() & 0o7777 != MODE {
+        file.set_permissions(Permissions::from_mode(MODE))
+            .with_context(|| format!("Failed to chmod {dir}"))?;
+    }
+    Ok(())
+}
+
+pub fn init_module_dirs() {
+    for dir in [MODULE_DIR, MODULE_UPDATE_DIR] {
+        if let Err(e) = ensure_module_dir(dir) {
+            warn!("{e:#}");
+        }
+    }
+}
+
 pub fn handle_updated_modules() -> Result<()> {
     let modules_root = Path::new(MODULE_DIR);
     foreach_module(ModuleType::Updated, |updated_module| {
@@ -812,8 +940,9 @@ fn install_module_to_system(zip: &str) -> Result<String> {
         humansize::format_size(zip_uncompressed_size, humansize::DECIMAL)
     );
 
-    // Ensure module directory exists and set SELinux context
-    ensure_dir_exists(defs::MODULE_UPDATE_DIR)?;
+    // Ensure module directories exist and set SELinux context
+    ensure_module_dir(defs::MODULE_DIR)?;
+    ensure_module_dir(defs::MODULE_UPDATE_DIR)?;
     setsyscon(defs::MODULE_UPDATE_DIR)?;
 
     // Prepare target directory

@@ -16,13 +16,16 @@ enum Mode {
     ForgetsRules,
     /// Answers the version but refuses the listing.
     ListingRefused,
+    DescriptorRefused,
+    SecondBatchRefused,
+    CleanupRefused,
 }
 
 struct FakeState {
     rules: Vec<Rule>,
     uids: Vec<u32>,
     isolated: bool,
-    commands: Vec<Command>,
+    transfers: Vec<(Command, usize, u32)>,
     last_delete: Vec<u8>,
 }
 
@@ -36,12 +39,12 @@ impl FakeKernel {
     fn new(mode: Mode) -> Self {
         Self {
             mode,
-            version: "23",
+            version: "24",
             state: RefCell::new(FakeState {
                 rules: Vec::new(),
                 uids: Vec::new(),
                 isolated: false,
-                commands: Vec::new(),
+                transfers: Vec::new(),
                 last_delete: Vec::new(),
             }),
         }
@@ -53,7 +56,21 @@ impl FakeKernel {
     }
 
     fn commands(&self) -> Vec<Command> {
-        self.state.borrow().commands.clone()
+        self.state
+            .borrow()
+            .transfers
+            .iter()
+            .map(|&(cmd, _, _)| cmd)
+            .collect()
+    }
+
+    fn sizes(&self, command: Command) -> Vec<usize> {
+        self.state
+            .borrow()
+            .transfers
+            .iter()
+            .filter_map(|&(cmd, size, _)| (cmd == command).then_some(size))
+            .collect()
     }
 
     fn written_rules(&self) -> Vec<Rule> {
@@ -114,17 +131,19 @@ fn kernel_record(rule: &Rule) -> Vec<u8> {
 }
 
 impl Transport for Rc<FakeKernel> {
-    fn send(&self, payload: &mut Payload) -> Result<()> {
-        self.dispatch(payload)
-    }
-}
-
-impl FakeKernel {
-    fn dispatch(&self, payload: &mut Payload) -> Result<()> {
+    fn send(&self, page: &mut PageBuffer) -> Result<()> {
+        let size = page.size;
+        let (payload, buffer) = page.parts();
         let magic = payload.magic;
         assert_eq!(magic, MAGIC, "payload magic must be stamped");
         let command = decode_command(payload.cmd);
-        self.state.borrow_mut().commands.push(command);
+        self.state
+            .borrow_mut()
+            .transfers
+            .push((command, size, payload.data_size));
+        if size > PAGE_SIZE && (self.mode == Mode::DescriptorRefused || self.version == "23") {
+            bail!("unsupported descriptor");
+        }
 
         if self.mode == Mode::Silent {
             payload.status = -1;
@@ -135,7 +154,7 @@ impl FakeKernel {
         match command {
             Command::GetVersion => {
                 let bytes = self.version.as_bytes();
-                payload.buffer[..bytes.len()].copy_from_slice(bytes);
+                buffer[..bytes.len()].copy_from_slice(bytes);
                 payload.data_size = u32::try_from(bytes.len())?;
             }
             Command::GetList => {
@@ -153,14 +172,18 @@ impl FakeKernel {
                 let mut written = 0;
                 for rule in rules.iter().skip(start) {
                     let record = kernel_record(rule);
-                    if cursor + record.len() > BUFFER_SIZE {
+                    if cursor + record.len() > buffer.len() {
                         break;
                     }
-                    payload.buffer[cursor..cursor + record.len()].copy_from_slice(&record);
+                    buffer[cursor..cursor + record.len()].copy_from_slice(&record);
                     cursor += record.len();
                     written += 1;
                 }
                 payload.data_size = u32::try_from(cursor)?;
+                if written == 0 && start < rules.len() {
+                    payload.status = -libc::ENAMETOOLONG;
+                    bail!("record too large");
+                }
                 payload.arg1 = if start + written < rules.len() {
                     (1 << 20) | u32::try_from(start + written)?
                 } else {
@@ -168,8 +191,13 @@ impl FakeKernel {
                 };
             }
             Command::AddRule => {
+                if matches!(self.mode, Mode::SecondBatchRefused | Mode::CleanupRefused)
+                    && !self.state.borrow().rules.is_empty()
+                {
+                    bail!("second batch refused");
+                }
                 let len = usize::try_from(payload.data_size)?;
-                let decoded = parse_list_records(&payload.buffer[..len])?;
+                let decoded = parse_list_records(&buffer[..len])?;
                 let mut state = self.state.borrow_mut();
                 // Mirror the kernel: a rule for the same virtual path and uid
                 // replaces the previous one instead of stacking.
@@ -186,16 +214,16 @@ impl FakeKernel {
             }
             Command::DelRule => {
                 let len = usize::try_from(payload.data_size)?;
-                self.state.borrow_mut().last_delete = payload.buffer[..len].to_vec();
+                self.state.borrow_mut().last_delete = buffer[..len].to_vec();
                 let mut cursor = 0_usize;
                 let mut doomed = Vec::new();
                 while cursor + DELETE_HEADER_SIZE <= len {
                     let v_len = usize::from(u16::from_le_bytes([
-                        payload.buffer[cursor + 16],
-                        payload.buffer[cursor + 17],
+                        buffer[cursor + 16],
+                        buffer[cursor + 17],
                     ]));
                     doomed.push(
-                        String::from_utf8_lossy(&payload.buffer[cursor + 18..cursor + 18 + v_len])
+                        String::from_utf8_lossy(&buffer[cursor + 18..cursor + 18 + v_len])
                             .to_string(),
                     );
                     cursor += DELETE_HEADER_SIZE + v_len;
@@ -211,16 +239,19 @@ impl FakeKernel {
                 .borrow_mut()
                 .uids
                 .retain(|uid| *uid != payload.target_uid),
-            Command::ClearRules => self.state.borrow_mut().rules.clear(),
+            Command::ClearRules => {
+                ensure!(self.mode != Mode::CleanupRefused, "cleanup refused");
+                self.state.borrow_mut().rules.clear();
+            }
             Command::GetUids => {
                 let start = usize::try_from(payload.arg1)?;
                 let mut cursor = 0_usize;
                 let mut written = 0_usize;
                 for uid in self.state.borrow().uids.iter().skip(start) {
-                    if cursor + 4 > BUFFER_SIZE {
+                    if cursor + 4 > buffer.len() {
                         break;
                     }
-                    payload.buffer[cursor..cursor + 4].copy_from_slice(&uid.to_le_bytes());
+                    buffer[cursor..cursor + 4].copy_from_slice(&uid.to_le_bytes());
                     cursor += 4;
                     written += 1;
                 }
@@ -237,8 +268,8 @@ impl FakeKernel {
             }
             Command::GetIsolatedState => {
                 let isolated = self.state.borrow().isolated;
-                payload.buffer[0] = if isolated { b'1' } else { b'0' };
-                payload.buffer[1] = b'\n';
+                buffer[0] = if isolated { b'1' } else { b'0' };
+                buffer[1] = b'\n';
                 payload.data_size = 2;
             }
         }
@@ -258,10 +289,36 @@ fn driver_versioned(mode: Mode, version: &'static str) -> Driver<Rc<FakeKernel>>
     Driver::new(Rc::new(FakeKernel::new(mode).with_version(version)))
 }
 
+fn encode_rules(rules: &[Rule]) -> Result<Vec<u8>> {
+    Ok(driver(Mode::Ready).0.encode_rules(rules)?.data)
+}
+
 #[test]
-fn payload_is_exactly_one_page() {
-    assert_eq!(size_of::<Payload>(), PAGE_SIZE);
-    assert_eq!(std::mem::offset_of!(Payload, buffer), 28);
+fn payload_and_key_match_both_wire_layouts() {
+    assert_eq!(size_of::<Header>(), 28);
+    assert_eq!(std::mem::offset_of!(Header, status), 16);
+    assert_eq!(std::mem::offset_of!(Header, data_size), 24);
+    assert_eq!(std::mem::offset_of!(KeyPayload, total_size), 8);
+    assert_eq!(std::mem::offset_of!(KeyPayload, flags), 12);
+    for (size, expected_len) in [
+        (PAGE_SIZE, 8),
+        (PAGE_SIZE + BUFFER_SIZE + 1, 16),
+        (LIST_START, 16),
+        (MAX_PAYLOAD, 16),
+    ] {
+        let mut page = PageBuffer::new(Command::GetList, size);
+        let (key, len) = page.key();
+        assert_eq!(len, expected_len);
+        assert_eq!(key.user_addr % 4096, 0);
+        assert_eq!(key.total_size as usize, size);
+        assert_eq!(key.flags, 0);
+        let (header, data) = page.parts();
+        assert_eq!(key.user_addr, std::ptr::from_mut(header) as u64);
+        assert_eq!(data.as_ptr() as u64, key.user_addr + 28);
+        assert_eq!(data.len(), size - 28);
+        header.data_size = u32::try_from(data.len() + 1).unwrap();
+        assert!(page.data().is_err());
+    }
     assert_eq!(BUFFER_SIZE, 4068);
     assert_eq!(MAGIC.to_be_bytes(), *b"\0NOMOUNT");
 }
@@ -564,6 +621,37 @@ fn failed_data_verification_clears_the_rule_set_before_fallback() {
 }
 
 #[test]
+fn second_batch_failure_requires_confirmed_cleanup() {
+    let suffix = "x".repeat(1800);
+    let rules = [
+        Rule::redirect(format!("/system/a/{suffix}"), format!("/data/a/{suffix}")),
+        Rule::redirect(format!("/system/b/{suffix}"), format!("/data/b/{suffix}")),
+    ];
+    assert!(record_len(&rules[0]) * 2 > BUFFER_SIZE);
+    for mode in [Mode::SecondBatchRefused, Mode::CleanupRefused] {
+        let (driver, kernel) = driver(mode);
+        let error = reconcile_and_verify(&driver, &rules).unwrap_err();
+        let unclean = mode == Mode::CleanupRefused;
+        assert_eq!(error.is::<UnconfirmedCleanup>(), unclean);
+        assert_eq!(kernel.written_rules().len(), usize::from(unclean));
+    }
+}
+
+#[test]
+fn unreadable_existing_rules_are_never_cleared() {
+    let (driver, kernel) = driver(Mode::ListingRefused);
+    kernel
+        .state
+        .borrow_mut()
+        .rules
+        .push(Rule::redirect("/system/old", "/data/old"));
+    let error = reconcile_and_verify(&driver, &[]).unwrap_err();
+    assert!(error.is::<RulesUnconfirmed>());
+    assert_eq!(kernel.commands(), vec![Command::GetList]);
+    assert_eq!(kernel.written_rules().len(), 1);
+}
+
+#[test]
 fn an_installed_nomount_provider_owns_injection() {
     let dir = tempfile::tempdir().unwrap();
     let metamodule = dir.path().join("vendor-nomount");
@@ -581,9 +669,7 @@ fn an_installed_nomount_provider_owns_injection() {
 #[test]
 fn redirect_and_whiteout_records_follow_the_wire_layout() {
     let redirect = Rule::redirect("/system/etc/hosts", "/data/adb/modules/m/system/etc/hosts");
-    let batches = encode_batches(std::slice::from_ref(&redirect)).unwrap();
-    assert_eq!(batches.len(), 1);
-    let bytes = &batches[0];
+    let bytes = encode_rules(std::slice::from_ref(&redirect)).unwrap();
     assert_eq!(&bytes[..20], &[0; 20]);
     assert_eq!(
         usize::from(u16::from_le_bytes([bytes[20], bytes[21]])),
@@ -596,8 +682,7 @@ fn redirect_and_whiteout_records_follow_the_wire_layout() {
     assert_eq!(&bytes[24..24 + v_len], b"/system/etc/hosts");
 
     let whiteout = Rule::whiteout("/system/etc/removed");
-    let batches = encode_batches(std::slice::from_ref(&whiteout)).unwrap();
-    let bytes = &batches[0];
+    let bytes = encode_rules(std::slice::from_ref(&whiteout)).unwrap();
     assert_eq!(
         u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
         WHITEOUT_FLAG
@@ -611,9 +696,7 @@ fn redirect_and_whiteout_records_follow_the_wire_layout() {
 fn single_uid_rules_encode_a_matching_range_endpoint() {
     let mut rule = Rule::redirect("/system/etc/hosts", "/data/adb/modules/m/system/etc/hosts");
     rule.uid = 10_123;
-    let bytes = encode_batches(std::slice::from_ref(&rule))
-        .unwrap()
-        .remove(0);
+    let bytes = encode_rules(std::slice::from_ref(&rule)).unwrap();
     assert_eq!(
         &bytes[4..20],
         [
@@ -635,19 +718,19 @@ fn single_uid_rules_encode_a_matching_range_endpoint() {
 fn encoder_rejects_unsafe_v22_flag_combinations_and_scopes() {
     let mut opaque_whiteout = Rule::whiteout("/system/etc/gone");
     opaque_whiteout.opaque = true;
-    assert!(encode_batches(&[opaque_whiteout]).is_err());
+    assert!(encode_rules(&[opaque_whiteout]).is_err());
 
     let mut reversed = Rule::redirect("/system/etc/a", "/data/a");
     reversed.uid = 2000;
     reversed.uid_end = 1000;
-    assert!(encode_batches(&[reversed]).is_err());
+    assert!(encode_rules(&[reversed]).is_err());
 
     let mut outside = Rule::redirect("/system/etc/a", "/data/a");
     outside.uid = 1000;
     outside.uid_end = 2000;
     outside.deny_start = 900;
     outside.deny_end = 1200;
-    assert!(encode_batches(&[outside]).is_err());
+    assert!(encode_rules(&[outside]).is_err());
 }
 
 #[test]
@@ -660,12 +743,21 @@ fn batches_split_before_overflowing_the_payload_buffer() {
             )
         })
         .collect();
-    let batches = encode_batches(&rules).unwrap();
-    assert!(batches.len() > 1, "expected the rules to be split");
-    for batch in &batches {
-        assert!(batch.len() <= BUFFER_SIZE);
-    }
-    let total: usize = batches.iter().map(Vec::len).sum();
+    let legacy = driver_versioned(Mode::Ready, "23");
+    legacy.apply_rules(&rules).unwrap();
+    let state = legacy.transport.state.borrow();
+    let batches: Vec<_> = state
+        .transfers
+        .iter()
+        .filter(|(cmd, _, _)| *cmd == Command::AddRule)
+        .collect();
+    assert!(batches.len() > 1);
+    assert!(
+        batches
+            .iter()
+            .all(|&&(_, size, len)| size == PAGE_SIZE && len as usize <= BUFFER_SIZE)
+    );
+    let total: usize = batches.iter().map(|&&(_, _, len)| len as usize).sum();
     assert_eq!(total, rules.iter().map(record_len).sum::<usize>());
 }
 
@@ -686,7 +778,7 @@ fn redirect_without_a_target_is_rejected() {
         deny_start: 0,
         deny_end: 0,
     };
-    assert!(encode_batches(std::slice::from_ref(&broken)).is_err());
+    assert!(encode_rules(std::slice::from_ref(&broken)).is_err());
 }
 
 #[test]
@@ -695,7 +787,7 @@ fn rule_lists_round_trip_and_reject_truncation() {
         Rule::redirect("/system/etc/hosts", "/data/adb/modules/m/system/etc/hosts"),
         Rule::whiteout("/system/etc/gone"),
     ];
-    let bytes = encode_batches(&rules).unwrap().concat();
+    let bytes = encode_rules(&rules).unwrap();
     assert_eq!(parse_list_records(&bytes).unwrap(), rules);
     assert!(parse_list_records(&bytes[..bytes.len() - 1]).is_err());
 }
@@ -739,10 +831,15 @@ fn probe_reports_absent_outdated_and_ready() {
     let (refused, _kernel) = driver(Mode::ListingRefused);
     assert_eq!(refused.probe().state, DriverState::Outdated);
 
+    let legacy = driver_versioned(Mode::Ready, "23");
+    let probe = legacy.probe();
+    assert!(probe.ready());
+    assert_eq!(probe.version.as_deref(), Some("23"));
+
     let (ready, _kernel) = driver(Mode::Ready);
     let probe = ready.probe();
     assert!(probe.ready());
-    assert_eq!(probe.version.as_deref(), Some("23"));
+    assert_eq!(probe.version.as_deref(), Some("24"));
     assert!(ensure_usable(&probe).is_ok());
 }
 
@@ -810,7 +907,215 @@ fn list_uids_follows_multiple_pages() {
     let uids: Vec<u32> = (1000..2200).collect();
     kernel.state.borrow_mut().uids = uids.clone();
     assert_eq!(driver.list_uids().unwrap(), uids);
-    assert_eq!(kernel.commands().len(), 2);
+    assert_eq!(
+        kernel.commands(),
+        [Command::GetUids, Command::GetVersion, Command::GetUids]
+    );
+}
+
+#[test]
+fn large_uid_list_grows_to_one_mib_then_stays_capped() {
+    let (driver, kernel) = driver(Mode::Ready);
+    let uids: Vec<u32> = (0..540_000).collect();
+    kernel.state.borrow_mut().uids = uids.clone();
+    assert_eq!(driver.list_uids().unwrap(), uids);
+    let sizes = kernel.sizes(Command::GetUids);
+    assert_eq!(
+        sizes,
+        [4096, 65536, 131072, 262144, 524288, 1048576, 1048576]
+    );
+    assert_eq!(kernel.sizes(Command::GetVersion), [LIST_START]);
+}
+
+#[test]
+fn multipage_add_list_and_delete_preserve_whole_records() {
+    let (driver, kernel) = driver(Mode::Ready);
+    let rules: Vec<_> = (0..170)
+        .map(|i| {
+            Rule::redirect(
+                format!("/system/{i}/{}", "a/".repeat(225)),
+                format!("/data/{i}"),
+            )
+        })
+        .collect();
+    let paths: Vec<_> = rules.iter().map(|r| r.virtual_path.clone()).collect();
+    assert_eq!(driver.apply_rules(&rules).unwrap(), rules.len());
+    assert_eq!(kernel.written_rules(), rules);
+    assert_eq!(driver.list_rules().unwrap(), rules);
+    assert_eq!(
+        kernel.sizes(Command::GetList),
+        [PAGE_SIZE, LIST_START, 2 * LIST_START].repeat(2)
+    );
+    driver.delete_rules(&paths).unwrap();
+    assert!(kernel.written_rules().is_empty());
+    assert_eq!(kernel.sizes(Command::GetVersion), [LIST_START]);
+    for &(cmd, size, len) in &kernel.state.borrow().transfers {
+        if matches!(cmd, Command::AddRule | Command::DelRule) {
+            let len = len as usize;
+            assert_eq!(
+                size,
+                if len <= BUFFER_SIZE {
+                    PAGE_SIZE
+                } else {
+                    PAGE_SIZE + len
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn rule_transfers_match_the_v241_client_trace() {
+    // Captured from v2.4.1 nm_queue_rule / nm_flush_rules with a simulated
+    // driver. The third and fifth transfers finish a record beyond 64 KiB.
+    let (driver, kernel) = driver(Mode::Ready);
+    let paths: Vec<_> = (0..170)
+        .map(|i| format!("/system/{i}/{}", "a/".repeat(225)))
+        .collect();
+    let rules: Vec<_> = paths.iter().map(Rule::whiteout).collect();
+    let records = driver.encode_rules(&rules).unwrap();
+    assert!(kernel.commands().is_empty());
+    driver.send_records(Command::AddRule, &records).unwrap();
+    driver.delete_rules(&paths).unwrap();
+    assert_eq!(
+        kernel.state.borrow().transfers,
+        [
+            (Command::AddRule, 4096, 3872),
+            (Command::GetVersion, 65536, 0),
+            (Command::AddRule, 70098, 66002),
+            (Command::AddRule, 16732, 12636),
+            (Command::DelRule, 69746, 65650),
+            (Command::DelRule, 19936, 15840),
+        ]
+    );
+    assert!(kernel.written_rules().is_empty());
+}
+
+#[test]
+fn small_flush_probes_once_and_an_exact_threshold_flushes_before_the_next_record() {
+    let (driver, kernel) = driver(Mode::Ready);
+    driver.delete_rules(&[]).unwrap();
+    assert!(kernel.commands().is_empty());
+    driver.delete_rules(&["/short".into()]).unwrap();
+    assert_eq!(kernel.commands(), [Command::DelRule, Command::GetVersion]);
+    let mut paths = vec![format!("/{}", "a".repeat(237)); 256];
+    paths.push("/last".into());
+    driver.delete_rules(&paths).unwrap();
+    assert_eq!(kernel.sizes(Command::DelRule), [4096, 69632, 4096]);
+    assert_eq!(kernel.sizes(Command::GetVersion), [65536]);
+}
+
+#[test]
+fn failed_initial_write_does_not_probe_or_retry() {
+    let (driver, kernel) = driver(Mode::Silent);
+    let paths = vec!["/system/file".to_owned(); 200];
+    assert!(driver.delete_rules(&paths).is_err());
+    assert_eq!(kernel.commands(), [Command::DelRule]);
+}
+
+#[test]
+fn legacy_and_failed_descriptor_probes_keep_transfers_single_page() {
+    for (mode, version) in [(Mode::Ready, "23"), (Mode::DescriptorRefused, "24")] {
+        let kernel = Rc::new(FakeKernel::new(mode).with_version(version));
+        let driver = Driver::new(Rc::clone(&kernel));
+        assert!(driver.probe().ready());
+        let paths: Vec<_> = (0..80)
+            .map(|i| format!("/system/{i}/{}", "a/".repeat(100)))
+            .collect();
+        let rules: Vec<_> = paths.iter().map(Rule::whiteout).collect();
+        driver.apply_rules(&rules).unwrap();
+        assert_eq!(driver.list_rules().unwrap(), rules);
+        driver.delete_rules(&paths).unwrap();
+        assert!(kernel.written_rules().is_empty());
+        assert_eq!(
+            kernel
+                .sizes(Command::GetVersion)
+                .iter()
+                .filter(|&&size| size == LIST_START)
+                .count(),
+            1
+        );
+        for command in [Command::AddRule, Command::GetList, Command::DelRule] {
+            let sizes = kernel.sizes(command);
+            assert!(sizes.len() > 1 && sizes.iter().all(|&size| size == PAGE_SIZE));
+        }
+    }
+}
+
+#[test]
+fn oversized_first_record_requires_a_previously_negotiated_descriptor() {
+    let (driver, kernel) = driver(Mode::Ready);
+    let rule = Rule::redirect(
+        format!("/system/{}", "a/".repeat(1250)),
+        format!("/data/{}", "b/".repeat(1250)),
+    );
+    let err = driver.apply_rules(std::slice::from_ref(&rule)).unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<std::io::Error>().unwrap().raw_os_error(),
+        Some(libc::E2BIG)
+    );
+    assert!(kernel.commands().is_empty());
+    let short = Rule::whiteout("/short");
+    driver.apply_rules(std::slice::from_ref(&short)).unwrap();
+    driver.apply_rules(std::slice::from_ref(&rule)).unwrap();
+    assert_eq!(
+        kernel.sizes(Command::AddRule),
+        [PAGE_SIZE, PAGE_SIZE + record_len(&rule)]
+    );
+    assert_eq!(
+        kernel.sizes(Command::GetList),
+        [PAGE_SIZE, PAGE_SIZE, LIST_START]
+    );
+    assert_eq!(kernel.sizes(Command::GetVersion), [LIST_START]);
+    kernel.state.borrow_mut().rules.remove(0);
+    assert!(driver.list_rules().is_err());
+    assert_eq!(kernel.sizes(Command::GetList).last(), Some(&PAGE_SIZE));
+
+    let legacy = driver_versioned(Mode::Ready, "23");
+    assert!(
+        legacy
+            .apply_rules(&[Rule::whiteout("/short"), rule])
+            .is_err()
+    );
+    assert!(!legacy.transport.commands().contains(&Command::AddRule));
+    let too_long = "/".repeat(libc::PATH_MAX as usize);
+    assert!(
+        driver
+            .delete_rules(&["/short".into(), too_long.clone()])
+            .is_err()
+    );
+    assert!(!kernel.commands().contains(&Command::DelRule));
+    assert!(driver.encode_rules(&[Rule::whiteout(too_long)]).is_err());
+}
+
+#[test]
+fn an_unencodable_later_record_preserves_existing_rules() {
+    let (driver, kernel) = driver(Mode::DescriptorRefused);
+    let existing = Rule::whiteout("/system/old");
+    kernel.state.borrow_mut().rules.push(existing.clone());
+    let rules = [
+        Rule::whiteout("/system/short"),
+        Rule::redirect(
+            format!("/system/{}", "a/".repeat(1250)),
+            format!("/data/{}", "b/".repeat(1250)),
+        ),
+    ];
+    let err = reconcile_and_verify(&driver, &rules).unwrap_err();
+    assert!(err.is::<RulesUnconfirmed>());
+    assert_eq!(kernel.commands(), [Command::GetList, Command::GetVersion]);
+    assert_eq!(kernel.written_rules(), [existing]);
+}
+
+#[test]
+fn a_failed_multipage_write_is_not_replayed() {
+    let (driver, kernel) = driver(Mode::SecondBatchRefused);
+    let rules: Vec<_> = (0..16)
+        .map(|i| Rule::whiteout(format!("/system/{i}/{}", "a/".repeat(400))))
+        .collect();
+    let error = reconcile_and_verify(&driver, &rules).unwrap_err();
+    assert!(error.is::<RulesCleared>());
+    assert_eq!(kernel.sizes(Command::AddRule), [PAGE_SIZE, 14110]);
+    assert!(kernel.written_rules().is_empty());
 }
 
 #[test]
@@ -843,10 +1148,13 @@ fn reconcile_rules_drops_stale_paths() {
         .unwrap();
 
     let (applied, removed) = driver
-        .reconcile_rules(&[Rule::redirect(
-            "/system/etc/keep",
-            "/data/adb/modules/m/system/etc/keep",
-        )])
+        .reconcile_rules(
+            &[Rule::redirect(
+                "/system/etc/keep",
+                "/data/adb/modules/m/system/etc/keep",
+            )],
+            || {},
+        )
         .unwrap();
     assert_eq!((applied, removed), (1, 1));
     let paths: Vec<String> = kernel
@@ -911,10 +1219,13 @@ fn reconcile_keeps_kernel_created_virtual_directories() {
     });
 
     let (applied, removed) = driver
-        .reconcile_rules(&[Rule::redirect(
-            "/system/etc/hosts",
-            "/data/adb/modules/m/system/etc/hosts",
-        )])
+        .reconcile_rules(
+            &[Rule::redirect(
+                "/system/etc/hosts",
+                "/data/adb/modules/m/system/etc/hosts",
+            )],
+            || {},
+        )
         .unwrap();
     assert_eq!(
         (applied, removed),

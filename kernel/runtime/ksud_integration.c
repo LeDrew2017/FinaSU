@@ -13,7 +13,7 @@
 #include <linux/kprobes.h>
 #include <linux/printk.h>
 #include <linux/types.h>
-#include <linux/uaccess.h>
+#include "compat/uaccess.h"
 #include <linux/namei.h>
 #include <linux/workqueue.h>
 #include <linux/uio.h>

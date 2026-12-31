@@ -32,15 +32,18 @@ import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.navigation3.Route
 import me.weishu.kernelsu.data.model.UiSkin
-import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ui.LocalUiSkin
 import me.weishu.kernelsu.ui.screen.flash.FlashIt
+import me.weishu.kernelsu.ui.util.BootConfigFeature
+import me.weishu.kernelsu.ui.util.BootConfigOptions
 import me.weishu.kernelsu.ui.util.LkmSelection
 import me.weishu.kernelsu.ui.util.getAvailablePartitions
 import me.weishu.kernelsu.ui.util.getCurrentKmi
 import me.weishu.kernelsu.ui.util.getDefaultPartition
+import me.weishu.kernelsu.ui.util.getLoadedBlockableModules
 import me.weishu.kernelsu.ui.util.getSlotSuffix
 import me.weishu.kernelsu.ui.util.isAbDevice
+import me.weishu.kernelsu.ui.util.normalizeBlockModules
 import me.weishu.kernelsu.ui.util.probeRemoteBootPartitions
 import me.weishu.kernelsu.ui.util.rootAvailable
 
@@ -65,12 +68,18 @@ fun InstallScreen() {
     var hasCustomSelected by rememberSaveable { mutableStateOf(false) }
     val showChooseKmiDialog = rememberSaveable { mutableStateOf(false) }
     var advancedOptionsShown by rememberSaveable { mutableStateOf(false) }
+    var blockModulesEnabled by rememberSaveable { mutableStateOf(false) }
+    var blockModules by rememberSaveable { mutableStateOf("") }
+    var blockModulesDraft by rememberSaveable { mutableStateOf("") }
+    var blockModulesDialogShown by rememberSaveable { mutableStateOf(false) }
+    var blockModulesInitialized by rememberSaveable { mutableStateOf(false) }
+    var bootConfig by rememberSaveable { mutableStateOf(BootConfigOptions()) }
+    var forceFeaturesShown by rememberSaveable { mutableStateOf(false) }
+    var selectedForceFeature by rememberSaveable { mutableStateOf<BootConfigFeature?>(null) }
     var allowShell by rememberSaveable { mutableStateOf(false) }
     var enableAdb by rememberSaveable { mutableStateOf(false) }
     var forceBackup by rememberSaveable { mutableStateOf(false) }
     var anyKernelSlotIndex by rememberSaveable { mutableIntStateOf(0) }
-    val settings = remember { SettingsRepositoryImpl() }
-    var backupBeforeFlash by rememberSaveable { mutableStateOf(settings.backupBeforeFlash) }
 
     val currentKmi by produceState(initialValue = "") { value = getCurrentKmi() }
     val partitions by produceState(initialValue = emptyList()) { value = getAvailablePartitions() }
@@ -103,6 +112,23 @@ fun InstallScreen() {
         InstallMode.AnyKernel -> anyKernelInstallMethod
     }
     val anyKernelMethod = anyKernelInstallMethod as? InstallMethod.AnyKernel
+    val canSetNoInstall = installMethod is InstallMethod.SelectFile
+    val configOnly = canSetNoInstall && bootConfig.noInstall
+    val canForceBackup = canSetNoInstall && !configOnly
+    val normalizedBlockModules = remember(blockModulesEnabled, blockModules) {
+        if (blockModulesEnabled) normalizeBlockModules(blockModules) else ""
+    }
+    val normalizedBlockModulesDraft = remember(blockModulesDraft) { normalizeBlockModules(blockModulesDraft) }
+
+    LaunchedEffect(blockModulesDialogShown) {
+        if (blockModulesDialogShown && !blockModulesInitialized) {
+            val loadedModules = getLoadedBlockableModules()
+            if (!blockModulesInitialized) {
+                blockModulesDraft = loadedModules
+                blockModulesInitialized = true
+            }
+        }
+    }
 
     fun setInstallMethod(method: InstallMethod) {
         if (method is InstallMethod.AnyKernel) {
@@ -142,6 +168,10 @@ fun InstallScreen() {
 
     val onInstall: () -> Unit = {
         installMethod?.let { method ->
+            if (method !is InstallMethod.AnyKernel && normalizedBlockModules == null) {
+                showMessage(resources.getString(R.string.install_block_modules_invalid))
+                return@let
+            }
             navigator.push(
                 Route.Flash(
                     when (method) {
@@ -157,7 +187,8 @@ fun InstallScreen() {
                             lkm = lkmSelection,
                             allowShell = allowShell,
                             enableAdb = enableAdb,
-                            backup = forceBackup,
+                            blockModules = normalizedBlockModules.orEmpty(),
+                            bootConfig = bootConfig.copy(noInstall = false),
                         )
                         else -> FlashIt.FlashBoot(
                             boot = if (method is InstallMethod.SelectFile) method.uri else null,
@@ -166,7 +197,9 @@ fun InstallScreen() {
                             partition = partitions.getOrNull(partitionSelectionIndex),
                             allowShell = allowShell,
                             enableAdb = enableAdb,
-                            backup = method is InstallMethod.SelectFile && forceBackup,
+                            backup = canForceBackup && forceBackup,
+                            blockModules = normalizedBlockModules.orEmpty(),
+                            bootConfig = bootConfig.copy(noInstall = configOnly),
                         )
                     }
                 )
@@ -277,11 +310,19 @@ fun InstallScreen() {
             installMethod is InstallMethod.DirectInstallToInactiveSlot ||
             installMethod is InstallMethod.DownloadFile,
         advancedOptionsShown = advancedOptionsShown,
+        blockModulesEnabled = blockModulesEnabled,
+        blockModules = blockModules,
+        blockModulesDraft = blockModulesDraft,
+        blockModulesDialogShown = blockModulesDialogShown,
+        blockModulesDialogInvalid = normalizedBlockModulesDraft == null,
+        canSetNoInstall = canSetNoInstall,
+        bootConfig = bootConfig,
+        forceFeaturesShown = forceFeaturesShown,
+        selectedForceFeature = selectedForceFeature,
         allowShell = allowShell,
         enableAdb = enableAdb,
         forceBackup = forceBackup,
-        canForceBackup = installMethod is InstallMethod.SelectFile,
-        backupBeforeFlash = backupBeforeFlash,
+        canForceBackup = canForceBackup,
         anyKernelFileName = anyKernelMethod?.displayName,
         anyKernelSizeLabel = anyKernelMethod?.sizeBytes?.let {
             Formatter.formatShortFileSize(context, it)
@@ -337,7 +378,7 @@ fun InstallScreen() {
                 partitionSelectionIndex = index
             }
         },
-        onNext = {
+        onNext = next@{
             val anyKernelMethod = installMethod as? InstallMethod.AnyKernel
             if (anyKernelMethod != null) {
                 val method = anyKernelMethod
@@ -364,6 +405,11 @@ fun InstallScreen() {
                 val note = resources.getString(R.string.install_anykernel_confirm_note)
                 anyKernelConfirm.showConfirm(anyKernelTitle, "$details\n\n$note")
             } else {
+                if (normalizedBlockModules == null) {
+                    advancedOptionsShown = true
+                    showMessage(resources.getString(R.string.install_block_modules_invalid))
+                    return@next
+                }
                 val isLkmSelected = lkmSelection != LkmSelection.KmiNone
                 val isKmiUnknown = currentKmi.isBlank()
                 val isKmiUnresolved = when (installMethod) {
@@ -373,7 +419,7 @@ fun InstallScreen() {
                     is InstallMethod.SelectFile -> true
                     else -> isKmiUnknown
                 }
-                if (!isLkmSelected && isKmiUnresolved) {
+                if (!configOnly && !isLkmSelected && isKmiUnresolved) {
                     showChooseKmiDialog.value = true
                 } else {
                     onInstall()
@@ -383,6 +429,51 @@ fun InstallScreen() {
         onAdvancedOptionsClicked = {
             advancedOptionsShown = !advancedOptionsShown
         },
+        onSelectBlockModulesEnabled = { enabled ->
+            if (enabled) {
+                blockModulesDraft = blockModules
+                blockModulesDialogShown = true
+            } else {
+                blockModulesEnabled = false
+            }
+        },
+        onEditBlockModules = {
+            blockModulesDraft = blockModules
+            blockModulesDialogShown = true
+        },
+        onChangeBlockModulesDraft = {
+            blockModulesInitialized = true
+            blockModulesDraft = it
+        },
+        onConfirmBlockModules = {
+            normalizeBlockModules(blockModulesDraft)?.let { normalized ->
+                blockModules = normalized
+                blockModulesEnabled = true
+                blockModulesDialogShown = false
+            }
+        },
+        onDismissBlockModulesDialog = {
+            blockModulesDialogShown = false
+        },
+        onSelectNoInstall = { checked ->
+            bootConfig = bootConfig.copy(noInstall = checked)
+            if (checked) forceBackup = false
+        },
+        onSelectNoPreinit = { bootConfig = bootConfig.copy(noPreinit = it) },
+        onSelectNoCustomRc = { bootConfig = bootConfig.copy(noCustomRc = it) },
+        onShowForceFeatures = { forceFeaturesShown = true },
+        onDismissForceFeatures = {
+            selectedForceFeature = null
+            forceFeaturesShown = false
+        },
+        onSelectForceFeature = { selectedForceFeature = it },
+        onSetForceFeature = { feature, value ->
+            val name = feature.cliName
+            val otherFeatures = bootConfig.forcedFeatures.filterNot { it.substringBefore('=') == name }
+            bootConfig = bootConfig.copy(
+                forcedFeatures = if (value == null) otherFeatures else otherFeatures + "$name=$value",
+            )
+        },
         onSelectAllowShell = {
             allowShell = it
         },
@@ -391,10 +482,6 @@ fun InstallScreen() {
         },
         onSelectForceBackup = {
             forceBackup = it
-        },
-        onSelectBackupBeforeFlash = {
-            backupBeforeFlash = it
-            settings.backupBeforeFlash = it
         },
     )
 

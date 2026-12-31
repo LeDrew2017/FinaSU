@@ -7,7 +7,7 @@
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
 #include <linux/string.h>
-#include <linux/uaccess.h>
+#include "compat/uaccess.h"
 
 #include <linux/version.h>
 #include "legacy_compat.h"

@@ -1,8 +1,7 @@
 package me.weishu.kernelsu.ui.screen
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -12,11 +11,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import me.weishu.kernelsu.wallpaper.LocalFolkWallpaperTokens
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.boot.KernelFacts
-import me.weishu.kernelsu.data.model.AppInfo
 import me.weishu.kernelsu.data.susfs.SusfsInputs
+import me.weishu.kernelsu.data.susfs.SusfsLoopStoragePath
 import me.weishu.kernelsu.data.susfs.SusfsStatus
 import me.weishu.kernelsu.ui.component.material.*
 import me.weishu.kernelsu.ui.component.kernel.BootSlotSource
@@ -105,7 +106,7 @@ internal fun SusfsUnameSection(
             )
             when (tab) {
                 0 -> {
-                    Text(stringResource(R.string.susfs_uname_hint), style = MaterialTheme.typography.bodySmall)
+                    SusfsHint(stringResource(R.string.susfs_uname_hint))
                     OutlinedTextField(release, {
                         release = it
                         draftSourceSlot = null
@@ -121,7 +122,7 @@ internal fun SusfsUnameSection(
                         modifier = Modifier.fillMaxWidth(), singleLine = true,
                         isError = !SusfsInputs.validText(version, 65))
                     if (!valid) {
-                        Text(stringResource(R.string.susfs_uname_invalid), color = MaterialTheme.colorScheme.error)
+                        SusfsError(stringResource(R.string.susfs_uname_invalid))
                     }
                 }
                 else -> BootSlotSource(
@@ -191,7 +192,7 @@ internal fun SusfsCmdlineSection(
             )
             when (tab) {
                 0 -> {
-                    Text(stringResource(R.string.susfs_cmdline_hint), style = MaterialTheme.typography.bodySmall)
+                    SusfsHint(stringResource(R.string.susfs_cmdline_hint))
                     OutlinedTextField(text, {
                         text = it
                         draftSourceSlot = null
@@ -199,7 +200,7 @@ internal fun SusfsCmdlineSection(
                     }, modifier = Modifier.fillMaxWidth(), minLines = 3,
                         label = { Text(stringResource(R.string.susfs_cmdline)) }, isError = !valid)
                     if (!valid) {
-                        Text(stringResource(R.string.susfs_text_invalid), color = MaterialTheme.colorScheme.error)
+                        SusfsError(stringResource(R.string.susfs_text_invalid))
                     }
                 }
                 else -> BootSlotSource(
@@ -337,7 +338,7 @@ private fun SusfsBatchRuleDialog(kind: String, schemes: List<Int>, writable: Boo
     SusfsForm(stringResource(R.string.susfs_batch_add), dismiss, writable && parsed.isSuccess, {
         save(parsed.getOrThrow())
     }) {
-        Text(stringResource(if (kind == "redirect") R.string.susfs_batch_redirect_hint else R.string.susfs_batch_hint))
+        SusfsHint(stringResource(if (kind == "redirect") R.string.susfs_batch_redirect_hint else R.string.susfs_batch_hint))
         OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 5,
             label = { Text(stringResource(R.string.susfs_batch_input)) },
             placeholder = { Text(if (kind == "redirect") "/source -> /destination\n/source2 -> /destination2"
@@ -354,15 +355,15 @@ private fun SusfsBatchRuleDialog(kind: String, schemes: List<Int>, writable: Boo
                 summary = stringResource(R.string.susfs_loop_hint), checked = looping, onCheckedChange = { looping = it }) } }
         }
         parsed.fold(
-            onSuccess = { Text(stringResource(R.string.susfs_batch_count, it.size)) },
+            onSuccess = { SusfsHint(stringResource(R.string.susfs_batch_count, it.size)) },
             onFailure = {
                 val detail = it.message.orEmpty()
-                Text(if (text.isBlank()) stringResource(R.string.susfs_batch_empty)
-                    else stringResource(R.string.susfs_batch_invalid, detail),
-                    color = MaterialTheme.colorScheme.error)
+                SusfsError(if (it is SusfsLoopStoragePath) stringResource(R.string.susfs_loop_storage_invalid)
+                    else if (text.isBlank()) stringResource(R.string.susfs_batch_empty)
+                    else stringResource(R.string.susfs_batch_invalid, detail))
             },
         )
-        Text(stringResource(R.string.susfs_removal_hint), style = MaterialTheme.typography.bodySmall)
+        SusfsHint(stringResource(R.string.susfs_removal_hint))
     }
 }
 
@@ -375,14 +376,14 @@ private fun SusfsAppPathDialog(
 ) {
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    var apps by remember { mutableStateOf<List<AppInfo>?>(null) }
+    var appPaths by remember { mutableStateOf<SusfsAppPaths?>(null) }
     var error by remember { mutableStateOf(false) }
     val existing = remember(config?.toString()) { config?.let(SusfsInputs::appPathPackages).orEmpty() }
     val remaining = remember(config?.toString()) { config?.let(SusfsInputs::remainingRules) ?: 0 }
-    val additions = remember(selected) { selected.flatMap { SusfsInputs.appPathRules(it) } }
+    val additions = remember(selected, appPaths, config) { appPaths?.rules(selected, config).orEmpty() }
     LaunchedEffect(Unit) {
         try {
-            apps = susfsAppPathApps(existing)
+            appPaths = susfsAppPathApps(existing)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -399,63 +400,65 @@ private fun SusfsAppPathDialog(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(R.string.susfs_app_path_add),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Text(
-                        text = stringResource(R.string.susfs_app_path_selected, selected.size),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        CompositionLocalProvider(LocalFolkWallpaperTokens provides null) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.susfs_app_path_add),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            text = stringResource(R.string.susfs_app_path_selected, selected.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FolkIconButton(onClick = dismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = null)
+                    }
                 }
-                FolkIconButton(onClick = dismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = null)
+                SegmentedColumn(Modifier.padding(horizontal = 16.dp)) {
+                    item {
+                        PrioritySearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = stringResource(R.string.susfs_priority_search),
+                        )
+                    }
                 }
-            }
-            SegmentedColumn(Modifier.padding(horizontal = 16.dp)) {
-                item {
-                    PrioritySearchField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = stringResource(R.string.susfs_priority_search),
-                    )
+                Text(
+                    text = stringResource(R.string.susfs_app_path_scope),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                )
+                PriorityAppPickerContent(
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
+                    apps = appPaths?.apps,
+                    error = error,
+                    selected = selected,
+                    saved = emptySet(),
+                    query = query,
+                    showSystemApps = false,
+                    editable = writable,
+                    onToggle = toggle,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FolkTextButton(onClick = dismiss) { Text(stringResource(R.string.susfs_cancel)) }
+                    Spacer(Modifier.width(8.dp))
+                    FolkFilledTonalButton(
+                        enabled = writable && additions.isNotEmpty() && additions.size <= remaining,
+                        onClick = { save(additions) },
+                    ) { Text(stringResource(R.string.susfs_save)) }
                 }
-            }
-            Text(
-                text = stringResource(R.string.susfs_app_path_scope),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-            )
-            PriorityAppPickerContent(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
-                apps = apps,
-                error = error,
-                selected = selected,
-                saved = emptySet(),
-                query = query,
-                showSystemApps = false,
-                editable = writable,
-                onToggle = toggle,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FolkTextButton(onClick = dismiss) { Text(stringResource(R.string.susfs_cancel)) }
-                Spacer(Modifier.width(8.dp))
-                FolkFilledTonalButton(
-                    enabled = writable && additions.isNotEmpty() && additions.size <= remaining,
-                    onClick = { save(additions) },
-                ) { Text(stringResource(R.string.susfs_save)) }
             }
         }
     }
@@ -484,7 +487,7 @@ private fun SusfsStaticKstatDialog(original: String?, status: SusfsStatus, writa
         entered.forEach { (field, value) -> values.put(field, value.toLong()) }
         save(JSONObject().put("kind", "static_kstat").put("path", path).put("fields", values))
     }) {
-        Text(stringResource(R.string.susfs_static_hint))
+        SusfsHint(stringResource(R.string.susfs_static_hint))
         OutlinedTextField(path, { path = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.susfs_path)) })
         supported.forEach { field ->
             OutlinedTextField(inputs[field].orEmpty(), { inputs[field] = it },
@@ -493,8 +496,8 @@ private fun SusfsStaticKstatDialog(original: String?, status: SusfsStatus, writa
                 isError = inputs[field].orEmpty().isNotBlank() &&
                     !SusfsInputs.validStaticKstatValue(field, inputs[field].orEmpty()))
         }
-        Text(stringResource(R.string.susfs_static_verified_fields, verifiedFields))
-        Text(stringResource(R.string.susfs_removal_hint), style = MaterialTheme.typography.bodySmall)
+        SusfsHint(stringResource(R.string.susfs_static_verified_fields, verifiedFields))
+        SusfsHint(stringResource(R.string.susfs_removal_hint))
     }
 }
 
@@ -531,7 +534,8 @@ private fun SusfsRuleDialog(kind: String, original: String?, status: SusfsStatus
     var clone by remember { mutableStateOf(rule?.optBoolean("full_clone") ?: false) }
     var uid by remember { mutableIntStateOf(rule?.optInt("uid_scheme") ?: 0) }
     val cloneSupported = status.capabilities.fullClone
-    val valid = SusfsInputs.validPath(path) && (kind != "redirect" ||
+    val loopStorage = kind == "path" && looping && SusfsInputs.isLoopStoragePath(path)
+    val valid = !loopStorage && SusfsInputs.validPath(path) && (kind != "redirect" ||
         (SusfsInputs.validPath(destination) && destination != path &&
             uid in status.capabilities.redirectUidSchemes)) &&
         (kind != "kstat" || !clone || cloneSupported)
@@ -544,8 +548,9 @@ private fun SusfsRuleDialog(kind: String, original: String?, status: SusfsStatus
     }) {
         OutlinedTextField(path, { path = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.susfs_path)) }, placeholder = { Text("/data/local/tmp/example") },
-            isError = path.isNotEmpty() && !SusfsInputs.validPath(path))
-        if (!SusfsInputs.validPath(path)) Text(stringResource(R.string.susfs_path_invalid), style = MaterialTheme.typography.bodySmall)
+            isError = loopStorage || (path.isNotEmpty() && !SusfsInputs.validPath(path)))
+        if (loopStorage) SusfsError(stringResource(R.string.susfs_loop_storage_invalid))
+        else if (!SusfsInputs.validPath(path)) SusfsError(stringResource(R.string.susfs_path_invalid))
         if (kind == "redirect") {
             OutlinedTextField(destination, { destination = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text(stringResource(R.string.susfs_destination)) }, isError = destination.isNotEmpty() &&
@@ -555,14 +560,14 @@ private fun SusfsRuleDialog(kind: String, original: String?, status: SusfsStatus
                 SegmentedListItem(selected = uid == value, onClick = { uid = value },
                     headlineContent = { Text(susfsUidLabel(value)) }, trailingContent = { RadioButton(uid == value, null) })
             } } }
-            Text(stringResource(R.string.susfs_uid_hint), style = MaterialTheme.typography.bodySmall)
+            SusfsHint(stringResource(R.string.susfs_uid_hint))
         }
         if (kind == "path") {
             SegmentedColumn { item { SegmentedSwitchItem(title = stringResource(R.string.susfs_loop),
                 summary = stringResource(R.string.susfs_loop_hint), checked = looping, onCheckedChange = { looping = it }) } }
         }
         if (kind == "kstat") {
-            Text(stringResource(R.string.susfs_kstat_hint))
+            SusfsHint(stringResource(R.string.susfs_kstat_hint))
             SegmentedColumn { item { SegmentedSwitchItem(title = stringResource(R.string.susfs_clone),
                 summary = stringResource(when {
                     cloneSupported && status.kstatCloneFlagsOnAdd -> R.string.susfs_clone_supercall_hint
@@ -571,8 +576,8 @@ private fun SusfsRuleDialog(kind: String, original: String?, status: SusfsStatus
                 }),
                 checked = clone, enabled = cloneSupported || clone, onCheckedChange = { clone = it && cloneSupported }) } }
         }
-        if (kind == "map") Text(stringResource(R.string.susfs_map_hint))
-        Text(stringResource(R.string.susfs_removal_hint), style = MaterialTheme.typography.bodySmall)
+        if (kind == "map") SusfsHint(stringResource(R.string.susfs_map_hint))
+        SusfsHint(stringResource(R.string.susfs_removal_hint))
     }
 }
 
@@ -619,7 +624,7 @@ private fun SusfsExtensionSection(key: String, title: Int, config: JSONObject?, 
         }) {
             OutlinedTextField(value, { value = it }, label = { Text(stringResource(title)) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), isError = value.isNotEmpty() && !valid)
-            Text(stringResource(if (key == "hidden_modules") R.string.susfs_module_hint else R.string.susfs_path_invalid))
+            SusfsHint(stringResource(if (key == "hidden_modules") R.string.susfs_module_hint else R.string.susfs_path_invalid))
         }
     }
     deleting?.let { value -> SusfsDeleteDialog(value, writable, { deleting = null }) {
@@ -633,28 +638,71 @@ private fun SusfsExtensionSection(key: String, title: Int, config: JSONObject?, 
 }
 
 @Composable
+private fun SusfsHint(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun SusfsError(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+    )
+}
+
+@Composable
 private fun SusfsChoiceDialog(title: String, choices: List<Int>, selected: Int, enabled: Boolean,
     dismiss: () -> Unit, choose: (Int) -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
-        SegmentedColumn { choices.forEachIndexed { index, label -> item {
-            SegmentedListItem(selected = selected == index, enabled = enabled, onClick = { choose(index) },
-                headlineContent = { Text(stringResource(label)) }, trailingContent = { RadioButton(selected == index, null, enabled = enabled) })
-        } } }
-    }, confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.susfs_cancel)) } })
+    FolkAlertDialog(
+        title = title,
+        onDismissRequest = dismiss,
+        dismissText = stringResource(R.string.susfs_cancel),
+        content = {
+            SegmentedColumn { choices.forEachIndexed { index, label -> item {
+                SegmentedListItem(selected = selected == index, enabled = enabled, onClick = { choose(index) },
+                    headlineContent = { Text(stringResource(label)) }, trailingContent = { RadioButton(selected == index, null, enabled = enabled) })
+            } } }
+        },
+    )
 }
 
 @Composable
 private fun SusfsDeleteDialog(value: String, enabled: Boolean, dismiss: () -> Unit, delete: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.susfs_remove)) },
-        text = { Text("$value\n\n${stringResource(R.string.susfs_removal_hint)}") },
-        confirmButton = { TextButton(enabled = enabled, onClick = delete) { Text(stringResource(R.string.susfs_remove)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.susfs_cancel)) } })
+    FolkAlertDialog(
+        title = stringResource(R.string.susfs_remove),
+        onDismissRequest = dismiss,
+        confirmText = stringResource(R.string.susfs_remove),
+        onConfirm = delete,
+        confirmEnabled = enabled,
+        dismissText = stringResource(R.string.susfs_cancel),
+        destructive = true,
+        content = {
+            SelectionContainer {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+            SusfsHint(stringResource(R.string.susfs_removal_hint))
+        },
+    )
 }
 
 @Composable
 private fun SusfsForm(title: String, dismiss: () -> Unit, valid: Boolean, save: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-    }, confirmButton = { TextButton(enabled = valid, onClick = save) { Text(stringResource(R.string.susfs_save)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.susfs_cancel)) } })
+    FolkAlertDialog(
+        title = title,
+        onDismissRequest = dismiss,
+        confirmText = stringResource(R.string.susfs_save),
+        onConfirm = save,
+        confirmEnabled = valid,
+        dismissText = stringResource(R.string.susfs_cancel),
+        content = content,
+    )
 }

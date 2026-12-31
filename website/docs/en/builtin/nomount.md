@@ -64,6 +64,12 @@ NoMount can come from built-in kernel support or from a `.ko` matching the curre
 
 :::
 
+The bundled NoMount v2.4.1 driver uses protocol v24. FinaSU supports v23 and v24 and reports older drivers as outdated.
+
+Rule and UID lists start with a 4 KiB request. When a list needs another page or the first rule batch succeeds, FinaSU uses a read-only version query to test the 16-byte multipage descriptor. If supported, list requests grow to 64 KiB and then double up to 1 MiB. FinaSU keeps using 4 KiB requests with v23 drivers or if the probe fails.
+
+In multipage mode, FinaSU sends a batch of rule additions or deletions once it reaches 64 KiB of data. Each record stays intact, so the last record can take the batch slightly over 64 KiB.
+
 The page also distinguishes:
 
 - **Kernel built-in**: the driver ships with the kernel image and needs no extra loading.
@@ -78,14 +84,20 @@ The kernel module loader handles vermagic and symbol relocation, but a "load cal
 
 ## Driver Failure and Boot Protection
 
-NoMount prepares the driver first, then publishes rules. The following cases make this boot fall back to the built-in Magic Mount:
+NoMount prepares the driver first, then publishes rules. The following cases make this boot switch to the built-in Magic Mount:
 
 - The current installation package has no module matching the KMI, and the kernel does not provide the driver.
 - Driver loading fails, or the API version is still unacceptable after loading.
-- The previous load or injection stage did not complete, so the boot flow conservatively does not repeat the same path.
-- Rule publishing fails.
+- The previous load or injection stage did not complete, so the boot flow conservatively does not repeat the same path; it falls back only after confirming old rules were cleared.
+- Rule publishing fails and the old NoMount rules are confirmed cleared.
 
 The fallback writes a warning stating that the built-in engine actually completed mounting this time. ==The configuration mode is still Built-in (VFS)==; do not keep switching modes just because you saw a fallback.
+
+::: warning When Old Rules May Still Be in the Kernel It Does Not Stack
+
+If NoMount rules from the previous boot may remain, this boot does not stack the built-in Magic Mount on top. The Manager records `partial` and says a full reboot is required; a soft reboot cannot safely replace those old rules.
+
+:::
 
 ::: danger Selecting NoMount Again Is Also a Retry
 
