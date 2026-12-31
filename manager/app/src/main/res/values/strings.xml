@@ -261,6 +261,11 @@
     <string name="settings_pager_gesture_ios_like">iOS-like</string>
     <string name="settings_module_check_update">Check for module updates</string>
     <string name="settings_github_mirror">Speed up GitHub downloads</string>
+    <string name="auto_safe_mode">Automatic safe mode</string>
+    <string name="auto_safe_mode_summary">After two incomplete boots in a row, disable all modules on the next boot, including managed kernel modules. Re-enable them manually.</string>
+    <string name="auto_safe_mode_late_load">Automatic safe mode is unavailable in jailbreak mode.</string>
+    <string name="auto_safe_mode_read_failed">Could not read the automatic safe mode setting.</string>
+    <string name="auto_safe_mode_save_failed">Could not save the automatic safe mode setting.</string>
     <string name="settings_github_mirror_summary">Download GitHub files through a public mirror. Turn this on when downloads keep failing or are very slow.</string>
     <string name="grant_root_failed">Failed to grant Root!</string>
     <string name="root_recovering">Restoring root access...</string>
@@ -904,8 +909,6 @@
     <string name="backup_preview_unavailable">No preview available for this file (%1$s)</string>
     <string name="backup_before_flash">Back up before flashing</string>
     <string name="backup_before_flash_summary">Snapshot the modules or partitions a flash is about to overwrite</string>
-    <string name="install_backup_before_flash">Back up before flashing</string>
-    <string name="install_backup_before_flash_summary">Save a snapshot to your backup destinations first</string>
     <string name="backup_restore_title">Backups</string>
     <string name="backup_open_list">Manage backups</string>
     <string name="backup_restore_action">Restore</string>
@@ -1122,4 +1125,25 @@
     <string name="manager_update_invalid_apk">Downloaded APK failed verification</string>
     <string name="manager_update_unsupported_arch">This update does not support this device\'s architecture</string>
     <string name="manager_update_install_failed">Installation failed</string>
+    <string name="install_block_modules">Block kernel module loading (risky)</string>
+    <string name="install_block_modules_warning">Blocking a module required by the system, such as mkp on some MediaTek devices, may prevent booting. Enable this only if the modules can be safely blocked. If the device fails to boot, restore the stock boot or init_boot image with fastboot.</string>
+    <string name="install_block_modules_list">Modules to block</string>
+    <string name="install_block_modules_summary">Separate names with commas. Leave blank to allow all modules.</string>
+    <string name="install_block_modules_invalid">Use only ASCII letters, digits, and underscores. Up to 64 characters per name and 255 characters total.</string>
+    <string name="install_block_modules_confirm_title">Block kernel module loading?</string>
+    <string name="install_block_modules_confirm_message">Blocking a module required by the system, such as mkp on some MediaTek devices, may prevent booting.\n\nIf the device fails to boot, restore the stock boot or init_boot image with fastboot, or patch the image again with the list cleared.\n\nAfter confirming, enter the module names to block. Leaving the list blank will allow all modules.</string>
+    <string name="install_block_modules_confirm_ok">Enable blocking</string>
+    <string name="install_config_only">Update ramdisk configuration only</string>
+    <string name="install_config_only_summary">Keep the existing kernel, init, and kernel module and update the boot configuration in the ramdisk. The options below replace the existing boot settings.</string>
+    <string name="install_disable_preinit">Disable module preinit</string>
+    <string name="install_disable_preinit_summary">After flashing this image and rebooting, skip module actions that run before SELinux loads.</string>
+    <string name="install_disable_custom_rc">Disable module init.rc</string>
+    <string name="install_disable_custom_rc_summary">After flashing this image and rebooting, skip custom init.rc files provided by modules.</string>
+    <string name="install_force_features">Force features (%1$d)</string>
+    <string name="install_force_features_summary">After flashing and rebooting, these values are locked in feature settings. To unlock a feature, select Unlocked and patch the image again.</string>
+    <string name="install_feature_unlocked">Unlocked</string>
+    <string name="install_feature_force_on">Force on</string>
+    <string name="install_feature_force_off">Force off</string>
+    <string name="install_force_features_entry_summary">Lock kernel feature values. Takes effect after reboot.</string>
+    <string name="install_features_sheet_title">Force features</string>
 </resources>

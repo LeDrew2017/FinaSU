@@ -34,19 +34,6 @@
 #include <linux/version.h>
 #include <asm/unistd.h>
 
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-#ifdef KSU_SUSFS_HAS_FUSE_DIRENT
-extern bool susfs_is_fuse_dirent_sus_path(struct super_block *sb, u64 ino);
-#endif
-#if defined(KSU_SUSFS_PATH_INODE_ONLY)
-extern bool susfs_is_inode_sus_path(struct inode *inode);
-#elif defined(KSU_SUSFS_PATH_CONST_IDMAP)
-extern bool susfs_is_inode_sus_path(const struct mnt_idmap *idmap, struct inode *inode);
-#else
-extern bool susfs_is_inode_sus_path(struct mnt_idmap *idmap, struct inode *inode);
-#endif
-#endif
-
 #include "hook/lsm_hook.h"
 #include "hook/patch_memory.h"
 #include "hook/syscall_hook.h"
@@ -57,7 +44,7 @@ extern bool susfs_is_inode_sus_path(struct mnt_idmap *idmap, struct inode *inode
 #include "ksu.h"
 #include "util.h"
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(__NR_openat2) && !defined(CONFIG_KSU_SUSFS_SUS_PATH)
 
 #ifndef fd_file
 #define fd_file(fd) ((fd).file)
@@ -709,8 +696,10 @@ static bool ph_path_is_marked(int dfd, const char __user *filename, const struct
         lookup |= LOOKUP_BENEATH;
     if (how->resolve & RESOLVE_IN_ROOT)
         lookup |= LOOKUP_IN_ROOT;
+#if defined(RESOLVE_CACHED) && defined(LOOKUP_CACHED)
     if (how->resolve & RESOLVE_CACHED)
         lookup |= LOOKUP_CACHED;
+#endif
     ret = user_path_at(dfd, filename, lookup, &path);
     if (ret)
         return false;
@@ -931,62 +920,6 @@ static bool ph_emit_dirent(struct ph_dirent_ctx *dctx, const char *name, int nam
     return true;
 }
 
-static bool ph_preserved_dirent_filter(struct file *dir, const char *name, int name_len, u64 ino)
-{
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-    struct super_block *sb = file_inode(dir)->i_sb;
-    struct inode *inode;
-    bool hidden;
-
-#if defined(KSU_SUSFS_NATIVE) && defined(KSU_SUSFS_PATH_INODE_ONLY) && !defined(KSU_SUSFS_HAS_FUSE_DIRENT)
-    struct dentry *parent = dir->f_path.dentry;
-    struct qstr qname = QSTR_INIT((const unsigned char *)name, name_len);
-    struct dentry *dentry = NULL;
-
-    /* Match the native readdir filter: tmpfs inodes may not be hashed.
-     * Only inspect cached dentries while the filesystem iterator is locked.
-     */
-    if (current_uid().val % 100000 < 10000)
-        return false;
-    /* Use the public dcache interface, including the filesystem's hash. */
-    qname.hash = full_name_hash(parent, name, name_len);
-    if (!(parent->d_flags & DCACHE_OP_HASH) || parent->d_op->d_hash(parent, &qname) >= 0)
-        dentry = d_lookup(parent, &qname);
-    if (dentry) {
-        inode = d_inode(dentry);
-        hidden = inode && susfs_is_inode_sus_path(inode);
-        dput(dentry);
-        return hidden;
-    }
-#else
-    (void)name;
-    (void)name_len;
-#endif
-
-    inode = ilookup(sb, ino);
-    if (!inode) {
-#ifdef KSU_SUSFS_HAS_FUSE_DIRENT
-        return susfs_is_fuse_dirent_sus_path(sb, ino);
-#else
-        return false;
-#endif
-    }
-#ifdef KSU_SUSFS_PATH_INODE_ONLY
-    hidden = susfs_is_inode_sus_path(inode);
-#else
-    hidden = susfs_is_inode_sus_path(file_mnt_idmap(dir), inode);
-#endif
-    iput(inode);
-    return hidden;
-#else
-    (void)dir;
-    (void)name;
-    (void)name_len;
-    (void)ino;
-    return false;
-#endif
-}
-
 static bool ph_filldir_continue(struct ph_dirent_ctx *dctx, const char *name, int name_len, loff_t offset, u64 ino,
                                 unsigned int d_type)
 {
@@ -996,8 +929,6 @@ static bool ph_filldir_continue(struct ph_dirent_ctx *dctx, const char *name, in
     }
     if (dctx->prev_reclen && signal_pending(current))
         return false;
-    if (ph_preserved_dirent_filter(dctx->dir, name, name_len, ino))
-        return true;
     if (ph_rule_matches_set(dctx->set, dctx->dir, name, name_len, ino))
         return true;
     return ph_emit_dirent(dctx, name, name_len, offset, ino, d_type);

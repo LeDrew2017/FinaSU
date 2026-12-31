@@ -14,7 +14,7 @@
 #include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/string.h>
-#include <linux/task_work.h>
+#include "compat/task_work.h"
 
 #include "klog.h" // IWYU pragma: keep
 #include "ksu.h"
