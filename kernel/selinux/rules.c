@@ -223,17 +223,17 @@ out_unlock:
 		goto do_stop_machine;
 
 	/*
-	 * write_lock() already disables preemption; keep it disabled for the
+	 * write_lock_bh() already disables preemption; keep it disabled for the
 	 * whole run. Readers take policy_rwlock with preemption off, so a single
 	 * preemption or sleep while the write side is held deadlocks every CPU
 	 * that reaches security_compute_av() (6-way soft lockup + RCU stall).
 	 * Nothing below may sleep - allocations must be GFP_ATOMIC.
 	 */
-	write_lock(lock);
+	write_lock_bh(lock);
 
 	apply_kernelsu_rules_fn((void *)db);
 
-	write_unlock(lock);
+	write_unlock_bh(lock);
 	/*
 	 * ksu_policydb_fixup_len() takes a GFP_KERNEL kvmalloc(), so it must run
 	 * with the write lock released: sleeping while the write side is held is
@@ -627,17 +627,17 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
 		goto do_stop_machine;
 
 	/*
-	 * write_lock() already disables preemption; keep it disabled for the
+	 * write_lock_bh() already disables preemption; keep it disabled for the
 	 * whole batch. Readers take policy_rwlock with preemption off, so a
 	 * single preemption or sleep while the write side is held deadlocks
 	 * every CPU that reaches security_compute_av() (6-way soft lockup +
 	 * RCU stall). Nothing below may sleep - allocations are GFP_ATOMIC.
 	 */
-	write_lock(lock);
+	write_lock_bh(lock);
 
 	ret = handle_sepolicy_fn((void *)&ctx);
 
-	write_unlock(lock);
+	write_unlock_bh(lock);
 	/* See apply_kernelsu_rules(): fixup_len may sleep, keep it unlocked. */
 	ksu_policydb_fixup_len(get_policydb(), "handle_sepolicy");
 	goto out_done;
